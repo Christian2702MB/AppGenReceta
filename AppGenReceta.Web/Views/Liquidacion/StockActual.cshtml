@@ -568,14 +568,14 @@
 </div>
 
 @section Scripts {
-    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css" />
-    <link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" />
-    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
-    <script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/datatables.net-dt@1.13.6/css/jquery.dataTables.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/datatables.net-buttons-dt@2.4.2/css/buttons.dataTables.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/datatables.net@1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/datatables.net-buttons@2.4.2/js/dataTables.buttons.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>
-    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/datatables.net-buttons@2.4.2/js/buttons.html5.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -588,11 +588,16 @@
     <script src="~/Scripts/Liquidacion/StockActual.js?v=@DateTime.Now.Ticks"></script>
     <script>
         $(document).ready(function () {
-            if ($.fn.dataTable && $.fn.dataTable.isDataTable('#tblStockActual')) {
+            // Tooltips primero: no deben depender de que DataTables cargue bien
+            $('[data-toggle="tooltip"]').tooltip({ container: 'body' });
+
+            if (!$.fn.DataTable) {
+                console.error('DataTables no se cargó (revise el acceso al CDN). La tabla se muestra sin paginación.');
+            } else if ($.fn.dataTable.isDataTable('#tblStockActual')) {
                 $('#tblStockActual').DataTable().destroy();
             }
 
-            var dtBalance = $('#tblStockActual').DataTable({
+            var dtBalance = !$.fn.DataTable ? null : $('#tblStockActual').DataTable({
                 "language": {
                     "sProcessing":     "Procesando...",
                     "sLengthMenu":     "Mostrar _MENU_ registros",
@@ -672,11 +677,8 @@
 
             // Conectar el botn HTML al DataTables PDF
             $('#btnExportarBalancePdf').on('click', function() {
-                dtBalance.button('.buttons-pdf').trigger();
+                if (dtBalance) dtBalance.button('.buttons-pdf').trigger();
             });
-
-            // Inicializar Tooltips de Bootstrap
-            $('[data-toggle="tooltip"]').tooltip();
 
             // JS: Ajuste Manual Directo (usando delegación de eventos para DataTables)
             $('#tblStockActual tbody').on('click', '.btn-ajuste-directo', function() {

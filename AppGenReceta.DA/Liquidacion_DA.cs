@@ -344,7 +344,10 @@ namespace AppGenReceta.DA
         }
 
         /// <summary>
-        /// Obtiene una lista de NPs que tienen fórmula pero NO tienen recepción.
+        /// Opciones de "Habilitar NP":
+        ///  - HABILITAR: NP-Item con fórmula pero sin recepción (una opción por NP-Item; la recepción es compartida por sus combos).
+        ///  - REACTIVAR: combos retirados de Operaciones (una opción por fórmula). Su NP-Item ya tiene recepción,
+        ///    por eso antes no aparecían en esta lista.
         /// </summary>
         public List<LIQ_NPSinRecepcionBE> ObtenerNPsSinRecepcion()
         {
@@ -352,45 +355,117 @@ namespace AppGenReceta.DA
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
             {
                 string sql = @"
-                    SELECT F.NP, F.Item, C.NombreColor AS Cliente, F.Estilo 
-                    FROM LIQ_Formulas F 
-                    LEFT JOIN LIQ_FormulaColores C ON F.IdFormula = C.IdFormula AND C.NombreColor <> ''
+                    SELECT 'HABILITAR' AS Tipo, F.IdFormula, F.NP, F.Item, F.Combo, F.Cliente, F.Estilo, {SECUNDARIAS} AS NPsSecundarias
+                    FROM LIQ_Formulas F
                     WHERE F.Estado <> 'Eliminada' AND ISNULL(F.Eliminado, 0) = 0
+                      AND ISNULL(F.RetiradaOperacion, 0) = 0
                       AND NOT EXISTS (
-                          SELECT 1 FROM LIQ_REQ_Recepciones R 
-                          WHERE R.CodOrdPro = F.NP 
+                          SELECT 1 FROM LIQ_REQ_Recepciones R
+                          WHERE R.CodOrdPro = F.NP
                              OR R.CodOrdPro = (F.NP + '-' + ISNULL(F.Item, ''))
                              OR (R.CodOrdPro = F.NP AND ISNULL(R.Item, '') = ISNULL(F.Item, ''))
+                             {OR_GRUPO_RECEP}
                       )
+                    UNION ALL
+                    SELECT 'REACTIVAR' AS Tipo, F.IdFormula, F.NP, F.Item, F.Combo, F.Cliente, F.Estilo, {SECUNDARIAS} AS NPsSecundarias
+                    FROM LIQ_Formulas F
+                    WHERE ISNULL(F.Eliminado, 0) = 0
+                      AND ISNULL(F.RetiradaOperacion, 0) = 1
+                    ORDER BY Tipo, NP, Item, Combo;
                 ";
+                bool conGrupos = GruposNPDisponibles();
+                // NP secundarias del grupo como texto "J1760,Q8343" (para mostrarlas y buscarlas en el combo)
+                sql = sql.Replace("{SECUNDARIAS}", conGrupos
+                    ? "STUFF((SELECT ',' + G.NP FROM dbo.LIQ_FormulaNPs G WHERE G.IdFormula = F.IdFormula AND G.EsPrincipal = 0 ORDER BY G.Prendas DESC FOR XML PATH('')), 1, 1, '')"
+                    : "CAST(NULL AS VARCHAR(500))");
+                sql = sql.Replace("{OR_GRUPO_RECEP}", conGrupos
+                    ? "OR R.CodOrdPro IN (SELECT G.NP FROM dbo.LIQ_FormulaNPs G WHERE G.IdFormula = F.IdFormula)"
+                    : "");
                 using (SqlCommand cmd = new SqlCommand(sql, cnx))
                 {
                     cnx.Open();
                     using (SqlDataReader dr = cmd.ExecuteReader())
                     {
-                        var npSet = new HashSet<string>();
+                        var porNPItem = new Dictionary<string, LIQ_NPSinRecepcionBE>();
                         while (dr.Read())
                         {
+                            string tipo = dr["Tipo"].ToString();
                             string np = dr["NP"].ToString();
                             string itemStr = dr["Item"] != DBNull.Value ? dr["Item"].ToString() : "";
-                            string npClave = string.IsNullOrEmpty(itemStr) || itemStr == "0000" ? np : np + "-" + itemStr;
-                            
-                            if (!npSet.Contains(npClave))
+                            string combo = dr["Combo"] != DBNull.Value ? dr["Combo"].ToString().Trim() : "";
+
+                            if (tipo == "REACTIVAR")
                             {
-                                npSet.Add(npClave);
                                 lista.Add(new LIQ_NPSinRecepcionBE
                                 {
+                                    Tipo = tipo,
+                                    IdFormula = Convert.ToInt32(dr["IdFormula"]),
                                     NP = np,
                                     Item = itemStr,
-                                    Cliente = dr["Cliente"]?.ToString(),
-                                    Estilo = dr["Estilo"]?.ToString()
+                                    Combo = combo,
+                                    Cliente = dr["Cliente"].ToString(),
+                                    Estilo = dr["Estilo"].ToString(),
+                                    NPsSecundarias = dr["NPsSecundarias"] != DBNull.Value ? dr["NPsSecundarias"].ToString() : ""
                                 });
+                                continue;
                             }
+
+                            string npClave = string.IsNullOrEmpty(itemStr) || itemStr == "0000" ? np : np + "-" + itemStr;
+                            LIQ_NPSinRecepcionBE existente;
+                            string secundarias = dr["NPsSecundarias"] != DBNull.Value ? dr["NPsSecundarias"].ToString() : "";
+                            if (porNPItem.TryGetValue(npClave, out existente))
+                            {
+                                if (combo != "" && ("," + existente.Combo + ",").IndexOf("," + combo + ",") < 0)
+                                    existente.Combo = existente.Combo == "" ? combo : existente.Combo + "," + combo;
+                                foreach (string s in secundarias.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                                    if (("," + existente.NPsSecundarias + ",").IndexOf("," + s + ",") < 0)
+                                        existente.NPsSecundarias = existente.NPsSecundarias == "" ? s : existente.NPsSecundarias + "," + s;
+                                continue;
+                            }
+
+                            var nuevo = new LIQ_NPSinRecepcionBE
+                            {
+                                Tipo = tipo,
+                                NP = np,
+                                Item = itemStr,
+                                Combo = combo,
+                                Cliente = dr["Cliente"].ToString(),
+                                Estilo = dr["Estilo"].ToString(),
+                                NPsSecundarias = secundarias
+                            };
+                            porNPItem.Add(npClave, nuevo);
+                            lista.Add(nuevo);
                         }
                     }
                 }
             }
             return lista;
+        }
+
+        /// <summary>
+        /// Vuelve a mostrar en Control Operativo un combo retirado (quita RetiradaOperacion).
+        /// </summary>
+        public LIQ_TransicionResultadoBE ReactivarFormulaOperacion(int idFormula, string usuario)
+        {
+            var resultado = new LIQ_TransicionResultadoBE { Exito = false, Mensaje = "No se pudo reactivar la liquidación." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_ReactivarFormulaOperacion", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdFormula", idFormula);
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                    }
+                }
+            }
+            return resultado;
         }
 
         /// <summary>
@@ -529,10 +604,11 @@ namespace AppGenReceta.DA
         }
 
         /// <summary>
-        /// Eliminación lógica de una fórmula.
+        /// Eliminación lógica de una fórmula. El SP valida usuario autorizado, estado y movimientos.
         /// </summary>
-        public bool EliminarFormula(int idFormula, string usuario, string comentario)
+        public LIQ_TransicionResultadoBE EliminarFormula(int idFormula, string usuario, string comentario, string codUsuario)
         {
+            var resultado = new LIQ_TransicionResultadoBE { Exito = false, Mensaje = "No se pudo eliminar la fórmula." };
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
             {
                 SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_EliminarFormula", cnx);
@@ -540,17 +616,154 @@ namespace AppGenReceta.DA
                 cmd.Parameters.AddWithValue("@IdFormula", idFormula);
                 cmd.Parameters.AddWithValue("@UsuarioElimina", usuario ?? "");
                 cmd.Parameters.AddWithValue("@Comentario", comentario ?? "");
+                cmd.Parameters.AddWithValue("@CodUsuario", codUsuario ?? "");
 
                 cnx.Open();
                 using (SqlDataReader dr = cmd.ExecuteReader())
                 {
                     if (dr.Read())
                     {
-                        return Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
                     }
                 }
             }
-            return false;
+            return resultado;
+        }
+
+        /// <summary>
+        /// Previsualización del retiro: motivo de bloqueo, consumos que se anularán y NP del grupo
+        /// (LIQ_SP_PrevisualizarRetiroFormula, script Retirar_Operacion_Con_Consumos.sql).
+        /// </summary>
+        public LIQ_RetiroPreviewBE PrevisualizarRetiroFormula(int idFormula)
+        {
+            var preview = new LIQ_RetiroPreviewBE();
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_PrevisualizarRetiroFormula", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdFormula", idFormula);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                        preview.Bloqueo = dr["Bloqueo"] == DBNull.Value ? null : dr["Bloqueo"].ToString();
+
+                    if (dr.NextResult())
+                    {
+                        while (dr.Read())
+                        {
+                            preview.Consumos.Add(new LIQ_RetiroConsumoBE
+                            {
+                                IdOperacion = Convert.ToInt32(dr["IdOperacion"]),
+                                CodInsumo = dr["CodInsumo"].ToString(),
+                                Descripcion = dr["Descripcion"].ToString(),
+                                NombreColor = dr["NombreColor"].ToString(),
+                                Cantidad = Convert.ToDecimal(dr["Cantidad"]),
+                                FuenteConsumo = dr["FuenteConsumo"].ToString(),
+                                MermaReutilizada = dr["MermaReutilizada"].ToString(),
+                                FechaRegistro = dr["FechaRegistro"] == DBNull.Value ? "" : Convert.ToDateTime(dr["FechaRegistro"]).ToString("dd/MM/yyyy HH:mm"),
+                                UsuarioRegistro = dr["UsuarioRegistro"].ToString()
+                            });
+                        }
+                    }
+
+                    if (dr.NextResult())
+                    {
+                        while (dr.Read())
+                            preview.NPsGrupo.Add(dr["NP"].ToString());
+                    }
+                }
+            }
+            return preview;
+        }
+
+        /// <summary>
+        /// Retira una liquidación del Control Operativo (paso previo a eliminar la fórmula).
+        /// El SP valida usuario autorizado, estado Activa y que solo tenga consumos propios;
+        /// en la misma transacción anula esos consumos (el stock vuelve al NP-Item).
+        /// consumosEsperados: cantidad de consumos que se mostró al usuario (control de concurrencia).
+        /// </summary>
+        public LIQ_TransicionResultadoBE RetirarFormulaOperacion(int idFormula, string usuario, string comentario, string codUsuario, int consumosEsperados = 0)
+        {
+            var resultado = new LIQ_TransicionResultadoBE { Exito = false, Mensaje = "No se pudo retirar la liquidación." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_RetirarFormulaOperacion", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdFormula", idFormula);
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+                cmd.Parameters.AddWithValue("@Comentario", comentario ?? "");
+                cmd.Parameters.AddWithValue("@CodUsuario", codUsuario ?? "");
+                // Solo se envía si hay consumos: así sigue funcionando con la versión anterior del SP
+                if (consumosEsperados > 0)
+                    cmd.Parameters.AddWithValue("@ConsumosEsperados", consumosEsperados);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
+        /// Condiciones de eliminación (en Operación / con movimientos) de las fórmulas indicadas.
+        /// </summary>
+        public Dictionary<int, LIQ_EstadoEliminacionBE> ObtenerEstadoEliminacion(IEnumerable<int> idsFormula)
+        {
+            var resultado = new Dictionary<int, LIQ_EstadoEliminacionBE>();
+            string ids = string.Join(",", idsFormula);
+            if (string.IsNullOrEmpty(ids)) return resultado;
+
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_EstadoEliminacionFormulas", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@Ids", ids);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    while (dr.Read())
+                    {
+                        var estado = new LIQ_EstadoEliminacionBE
+                        {
+                            IdFormula = Convert.ToInt32(dr["IdFormula"]),
+                            EnOperacion = Convert.ToBoolean(dr["EnOperacion"]),
+                            TieneMovimientos = Convert.ToBoolean(dr["TieneMovimientos"]),
+                            RetiradaOperacion = Convert.ToBoolean(dr["RetiradaOperacion"])
+                        };
+                        resultado[estado.IdFormula] = estado;
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
+        /// Indica si el usuario está habilitado en LIQ_UsuariosAutorizados para la acción indicada.
+        /// </summary>
+        public bool UsuarioAutorizado(string codUsuario, string accion)
+        {
+            if (string.IsNullOrEmpty(codUsuario)) return false;
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_UsuarioAutorizado", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@CodUsuario", codUsuario);
+                cmd.Parameters.AddWithValue("@Accion", accion);
+
+                cnx.Open();
+                object valor = cmd.ExecuteScalar();
+                return valor != null && valor != DBNull.Value && Convert.ToBoolean(valor);
+            }
         }
 
         /// <summary>
@@ -632,6 +845,8 @@ namespace AppGenReceta.DA
                 cmd.Parameters.AddWithValue("@FuenteConsumo", string.IsNullOrEmpty(ope.FuenteConsumo) ? "Stock Inicial" : ope.FuenteConsumo);
                 cmd.Parameters.AddWithValue("@NombreColor", string.IsNullOrEmpty(ope.NombreColor) ? (object)DBNull.Value : ope.NombreColor);
                 cmd.Parameters.AddWithValue("@IdVisita", ope.IdVisita.HasValue ? (object)ope.IdVisita.Value : DBNull.Value);
+                if (ope.IdFormula.HasValue)
+                    cmd.Parameters.AddWithValue("@IdFormulaSel", ope.IdFormula.Value);
 
                 cnx.Open();
                 using (SqlDataReader dr = cmd.ExecuteReader())
@@ -642,6 +857,135 @@ namespace AppGenReceta.DA
                     }
                 }
             }
+            return false;
+        }
+
+        // ── GRUPOS DE NP (principal + secundarias) ──────────────────────────────────────
+        private static bool _gruposNPDisponibles;
+
+        /// <summary>
+        /// Indica si ya se ejecutó Grupos_NP_Formulas.sql (tabla LIQ_FormulaNPs).
+        /// Mientras no exista, las consultas usan solo la NP de la fórmula, como antes.
+        /// (La base está en compatibilidad 80: se usan subconsultas, no funciones de tabla con parámetros de columna.)
+        /// </summary>
+        private bool GruposNPDisponibles()
+        {
+            if (_gruposNPDisponibles) return true;
+            try
+            {
+                using (SqlConnection cnx = new SqlConnection(ConnectionString))
+                using (SqlCommand cmd = new SqlCommand(
+                    "SELECT CASE WHEN OBJECT_ID('dbo.LIQ_FormulaNPs','U') IS NOT NULL THEN 1 ELSE 0 END", cnx))
+                {
+                    cnx.Open();
+                    _gruposNPDisponibles = Convert.ToInt32(cmd.ExecuteScalar()) == 1;
+                }
+            }
+            catch { _gruposNPDisponibles = false; }
+            return _gruposNPDisponibles;
+        }
+
+        /// <summary>
+        /// NP de los grupos de las fórmulas indicadas. Solo devuelve fórmulas con más de una NP.
+        /// </summary>
+        public Dictionary<int, List<NPGrupoBE>> ObtenerGruposNPFormulas(IEnumerable<int> idsFormula)
+        {
+            var resultado = new Dictionary<int, List<NPGrupoBE>>();
+            string ids = string.Join(",", idsFormula);
+            if (string.IsNullOrEmpty(ids) || !GruposNPDisponibles()) return resultado;
+
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                // ids son enteros generados por el sistema: se usa una lista separada por comas igual que LIQ_SP_EstadoEliminacionFormulas
+                string sql = @"
+                    SELECT G.IdFormula, G.NP, G.EsPrincipal, G.Version, G.Prendas
+                    FROM dbo.LIQ_FormulaNPs G
+                    WHERE ',' + @Ids + ',' LIKE '%,' + CAST(G.IdFormula AS VARCHAR(20)) + ',%'
+                      AND G.IdFormula IN (SELECT IdFormula FROM dbo.LIQ_FormulaNPs GROUP BY IdFormula HAVING COUNT(*) > 1)
+                    ORDER BY G.IdFormula, G.EsPrincipal DESC, G.Prendas DESC;";
+                using (SqlCommand cmd = new SqlCommand(sql, cnx))
+                {
+                    cmd.Parameters.AddWithValue("@Ids", ids);
+                    cnx.Open();
+                    using (SqlDataReader dr = cmd.ExecuteReader())
+                    {
+                        while (dr.Read())
+                        {
+                            int id = Convert.ToInt32(dr["IdFormula"]);
+                            List<NPGrupoBE> grupo;
+                            if (!resultado.TryGetValue(id, out grupo))
+                            {
+                                grupo = new List<NPGrupoBE>();
+                                resultado.Add(id, grupo);
+                            }
+                            grupo.Add(new NPGrupoBE
+                            {
+                                NP = dr["NP"].ToString(),
+                                EsPrincipal = Convert.ToBoolean(dr["EsPrincipal"]),
+                                Version = dr["Version"] != DBNull.Value ? dr["Version"].ToString() : "",
+                                Prendas = Convert.ToInt32(dr["Prendas"])
+                            });
+                        }
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
+        /// Copia a la fórmula el grupo de NP aprobado de su receta y actualiza sus prendas (suma del grupo).
+        /// </summary>
+        public LIQ_TransicionResultadoBE SincronizarGrupoFormula(int idFormula, string usuario)
+        {
+            var resultado = new LIQ_TransicionResultadoBE { Exito = false, Mensaje = "No se pudo sincronizar el grupo." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_SincronizarGrupoFormula", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdFormula", idFormula);
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
+        /// Si la NP es secundaria de alguna fórmula activa, devuelve "NP principal · Combo" de esa fórmula.
+        /// </summary>
+        public string ObtenerFormulaPrincipalDeNP(string np)
+        {
+            if (string.IsNullOrEmpty(np) || !GruposNPDisponibles()) return null;
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                string sql = @"
+                    SELECT TOP 1 F.NP + CASE WHEN ISNULL(F.Item, '0000') = '0000' THEN '' ELSE '-' + F.Item END
+                                 + CASE WHEN ISNULL(F.Combo, '') = '' THEN '' ELSE ' · ' + F.Combo END
+                    FROM dbo.LIQ_FormulaNPs G
+                    INNER JOIN dbo.LIQ_Formulas F ON F.IdFormula = G.IdFormula
+                    WHERE G.NP = @NP AND G.EsPrincipal = 0 AND ISNULL(F.Eliminado, 0) = 0
+                    ORDER BY F.IdFormula DESC;";
+                using (SqlCommand cmd = new SqlCommand(sql, cnx))
+                {
+                    cmd.Parameters.AddWithValue("@NP", np.Trim());
+                    cnx.Open();
+                    object valor = cmd.ExecuteScalar();
+                    return valor != null && valor != DBNull.Value ? valor.ToString() : null;
+                }
+            }
+        }
+
+        private static bool TieneColumna(IDataRecord dr, string nombre)
+        {
+            for (int i = 0; i < dr.FieldCount; i++)
+                if (string.Equals(dr.GetName(i), nombre, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
 
@@ -664,8 +1008,11 @@ namespace AppGenReceta.DA
                             {
                                 lista.Add(new LIQ_MenuNP_BE
                                 {
+                                    IdFormula = Convert.ToInt32(dr["IdFormula"]),
                                     NP = dr["NP"].ToString(),
                                     Item = dr["Item"] != DBNull.Value ? dr["Item"].ToString() : "",
+                                    // Tolera el SP anterior (sin columna Combo) hasta que se ejecute la migración
+                                    Combo = TieneColumna(dr, "Combo") && dr["Combo"] != DBNull.Value ? dr["Combo"].ToString() : "",
                                     Cliente = dr["Cliente"].ToString(),
                                     Estilo = dr["Estilo"].ToString(),
                                     Temporada = dr["Temporada"].ToString(),
@@ -678,6 +1025,16 @@ namespace AppGenReceta.DA
                         }
                     }
                 }
+
+                // Grupo de NP de cada liquidación (badge "+N" y chips en el detalle)
+                var ids = new List<int>();
+                foreach (var m in lista) ids.Add(m.IdFormula);
+                var grupos = ObtenerGruposNPFormulas(ids);
+                foreach (var m in lista)
+                {
+                    List<NPGrupoBE> grupo;
+                    m.GrupoNP = grupos.TryGetValue(m.IdFormula, out grupo) ? grupo : new List<NPGrupoBE>();
+                }
             }
             catch (Exception ex)
             {
@@ -686,7 +1043,7 @@ namespace AppGenReceta.DA
             return lista;
         }
 
-        public List<LIQ_LiquidacionConsolidadaBE> ObtenerLiquidacionesConsolidadas(string estado, string npFiltro = null, string itemFiltro = null)
+        public List<LIQ_LiquidacionConsolidadaBE> ObtenerLiquidacionesConsolidadas(string estado, string npFiltro = null, string itemFiltro = null, int? idFormula = null)
         {
             List<LIQ_LiquidacionConsolidadaBE> lista = new List<LIQ_LiquidacionConsolidadaBE>();
             try
@@ -697,27 +1054,29 @@ namespace AppGenReceta.DA
     SET NOCOUNT ON;
 
     -- Resultado 1: Cabeceras
-    SELECT 
-        F.IdFormula, F.NP, F.Item, F.Cliente, F.Estilo, F.Temporada, F.EstiloPropio, F.Estado, 
+    SELECT
+        F.IdFormula, F.NP, F.Item, ISNULL(F.Combo, '') AS Combo, F.Cliente, F.Estilo, F.Temporada, F.EstiloPropio, F.Estado,
         CONVERT(VARCHAR(10), F.FechaCreacion, 103) AS FechaCreacion,
         ISNULL(F.FechaCierre, '--') AS FechaCierre
     FROM LIQ_Formulas F
-    WHERE F.Eliminado = 0 
+    WHERE F.Eliminado = 0
       AND (
           (@Estado = 'Activa' AND F.Estado IN ('Activa', 'En Proceso', 'Pendiente', 'Liquidado')) OR
           (@Estado = 'Cerrada' AND F.Estado IN ('Terminado', 'Cerrada')) OR
           (@Estado NOT IN ('Activa', 'Cerrada') AND F.Estado = @Estado)
       )
+      AND (@idFormula IS NULL OR F.IdFormula = @idFormula)
       AND (@npFiltro IS NULL OR F.NP = @npFiltro)
       AND (@itemFiltro IS NULL OR ISNULL(F.Item, '0000') = @itemFiltro)
       AND EXISTS (
           SELECT 1 FROM LIQ_REQ_Recepciones R 
-          WHERE R.CodOrdPro = F.NP OR R.CodOrdPro = (CASE WHEN ISNULL(F.Item, '0000') = '0000' THEN F.NP ELSE F.NP + '-' + F.Item END)
+          WHERE R.CodOrdPro = F.NP OR R.CodOrdPro = (CASE WHEN ISNULL(F.Item, '0000') = '0000' THEN F.NP ELSE F.NP + '-' + F.Item END) {OR_GRUPO_RECEP}
       );
 
     -- Resultado 2: Colores e Insumos con Saldos Consolidados
     ;WITH CTE_Base AS (
-        SELECT 
+        SELECT
+            F.IdFormula,
             F.NP,
             ISNULL(F.Item, '0000') AS Item,
             C.NombreColor AS Pantone,
@@ -740,7 +1099,7 @@ namespace AppGenReceta.DA
                 SELECT SUM(D.CantidadRecibida * 1000.00) 
                 FROM LIQ_REQ_Recepciones R
                 INNER JOIN LIQ_REQ_RecepcionesDetalle D ON R.NumRequerimiento = D.NumRequerimiento
-                WHERE R.CodOrdPro = F.NP AND D.CodInsumo = I.CodigoInsumo
+                WHERE (R.CodOrdPro = F.NP {OR_GRUPO_RECEP}) AND D.CodInsumo = I.CodigoInsumo
             ), 0) AS StockRecibidoGlobal,
 
             -- Stock Recibido (Distribuido proporcionalmente por colores que usan el insumo)
@@ -748,8 +1107,8 @@ namespace AppGenReceta.DA
                 SELECT SUM(D.CantidadRecibida * 1000.00) 
                 FROM LIQ_REQ_Recepciones R
                 INNER JOIN LIQ_REQ_RecepcionesDetalle D ON R.NumRequerimiento = D.NumRequerimiento
-                WHERE R.CodOrdPro = F.NP AND D.CodInsumo = I.CodigoInsumo
-            ), 0) / ISNULL(NULLIF((SELECT COUNT(*) FROM LIQ_FormulaInsumos I3 INNER JOIN LIQ_FormulaColores C3 ON I3.IdFormulaColor = C3.IdFormulaColor WHERE C3.IdFormula = F.IdFormula AND I3.CodigoInsumo = I.CodigoInsumo), 0), 1) AS StockRecibido,
+                WHERE (R.CodOrdPro = F.NP {OR_GRUPO_RECEP}) AND D.CodInsumo = I.CodigoInsumo
+            ), 0) / ISNULL(NULLIF((SELECT COUNT(*) FROM LIQ_FormulaInsumos I3 INNER JOIN LIQ_FormulaColores C3 ON I3.IdFormulaColor = C3.IdFormulaColor WHERE C3.IdFormula IN (SELECT F3.IdFormula FROM LIQ_Formulas F3 WHERE F3.NP = F.NP AND ISNULL(F3.Item, '0000') = ISNULL(F.Item, '0000') AND F3.Eliminado = 0) AND I3.CodigoInsumo = I.CodigoInsumo), 0), 1) AS StockRecibido,
             
             -- Stock Operativo Global (Calculado como BaseInicial - Consumos, Ajustes y Devoluciones GLOBALES, priorizando la foto histórica si existe)
             COALESCE(
@@ -783,36 +1142,38 @@ namespace AppGenReceta.DA
                 ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo = 'Stock Inicial'), 0) -
                 ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE CodInsumo = I.CodigoInsumo AND (TipoOperacion = 'Devolucion Central' OR (TipoOperacion = 'Devolucion' AND Motivo LIKE '%Central%'))), 0) +
                 ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE CodInsumo = I.CodigoInsumo AND (TipoOperacion = 'Devolucion Operativo' OR (TipoOperacion = 'Devolucion' AND Motivo LIKE '%Operativo%'))), 0)
-            ) / ISNULL(NULLIF((SELECT COUNT(*) FROM LIQ_FormulaInsumos I3 INNER JOIN LIQ_FormulaColores C3 ON I3.IdFormulaColor = C3.IdFormulaColor WHERE C3.IdFormula = F.IdFormula AND I3.CodigoInsumo = I.CodigoInsumo), 0), 1) AS StockOperativo,
+            ) / ISNULL(NULLIF((SELECT COUNT(*) FROM LIQ_FormulaInsumos I3 INNER JOIN LIQ_FormulaColores C3 ON I3.IdFormulaColor = C3.IdFormulaColor WHERE C3.IdFormula IN (SELECT F3.IdFormula FROM LIQ_Formulas F3 WHERE F3.NP = F.NP AND ISNULL(F3.Item, '0000') = ISNULL(F.Item, '0000') AND F3.Eliminado = 0) AND I3.CodigoInsumo = I.CodigoInsumo), 0), 1) AS StockOperativo,
 			        
-            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND NombreColor = C.NombreColor), 0) AS Consumido,
+            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND NombreColor = C.NombreColor), 0) AS Consumido,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Devolucion'), 0) AS Devuelto,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Devolucion' AND Motivo LIKE 'Almacén Central%'), 0) AS DevueltoCentral,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Devolucion' AND Motivo LIKE 'Almacén Operativo%'), 0) AS DevueltoOperativo,
-            ISNULL((SELECT SUM(Gramos) FROM LIQ_MER_MermasColor WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND NombreColor = C.NombreColor), 0) AS Merma,
-            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND NombreColor = C.NombreColor AND FuenteConsumo != 'Stock Merma'), 0) AS Ajuste,
+            ISNULL((SELECT SUM(M.Gramos) FROM LIQ_MER_MermasColor M WHERE (M.IdFormula = F.IdFormula OR (M.IdFormula IS NULL AND M.NP IN (F.NP, F.NP + '-' + F.Item) AND F.IdFormula = (SELECT MIN(F2.IdFormula) FROM LIQ_Formulas F2 WHERE F2.NP = F.NP AND ISNULL(F2.Item, '0000') = ISNULL(F.Item, '0000') AND F2.Eliminado = 0))) AND M.NombreColor = C.NombreColor), 0) AS Merma,
+            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND NombreColor = C.NombreColor AND FuenteConsumo != 'Stock Merma'), 0) AS Ajuste,
             
-            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND FuenteConsumo = 'Stock Inicial' AND NombreColor = C.NombreColor), 0) AS ConsumidoInicial,
-            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND FuenteConsumo = 'Solicitud Realizada' AND NombreColor = C.NombreColor), 0) AS ConsumidoSolicitud,
-            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo = 'Solicitud Realizada' AND NombreColor = C.NombreColor), 0) AS AjusteSolicitud,
+            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND FuenteConsumo = 'Stock Inicial' AND NombreColor = C.NombreColor), 0) AS ConsumidoInicial,
+            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND FuenteConsumo = 'Solicitud Realizada' AND NombreColor = C.NombreColor), 0) AS ConsumidoSolicitud,
+            ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo = 'Solicitud Realizada' AND NombreColor = C.NombreColor), 0) AS AjusteSolicitud,
             
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion IN ('Consumo', 'Consumo Desarrollo') AND FuenteConsumo IN ('Stock Inicial', 'Stock Solicitado', 'Solicitud Realizada', 'Stock Recibido')), 0) AS ConsumidoTotalGlobal,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo IN ('Stock Inicial', 'Stock Solicitado', 'Solicitud Realizada', 'Stock Recibido') AND FuenteConsumo != 'Stock Merma'), 0) AS AjusteTotalGlobal,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND FuenteConsumo = 'Solicitud Realizada'), 0) AS ConsumidoSolicitudGlobal,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo = 'Solicitud Realizada'), 0) AS AjusteSolicitudGlobal,
 
-            ISNULL((SELECT TOP 1 Motivo FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo ORDER BY IdOperacion DESC), 'Entrega Inicial') AS Trazabilidad,
+            ISNULL((SELECT TOP 1 Motivo FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo ORDER BY IdOperacion DESC), 'Entrega Inicial') AS Trazabilidad,
             
             -- Bandera de Bloqueo Merma
+            -- Una merma heredada (IdFormula NULL) solo cuenta para el combo mas antiguo del NP-Item (misma regla que LIQ_SP_AvanzarEstadoNP).
             CAST(CASE WHEN EXISTS (
-                SELECT 1 FROM LIQ_MER_MermasColor 
-                WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND NombreColor = C.NombreColor AND Gramos = 0 AND CodigoMerma = 'NO_MERMA'
+                SELECT 1 FROM LIQ_MER_MermasColor M
+                WHERE (M.IdFormula = F.IdFormula OR (M.IdFormula IS NULL AND M.NP IN (F.NP, F.NP + '-' + F.Item) AND F.IdFormula = (SELECT MIN(F2.IdFormula) FROM LIQ_Formulas F2 WHERE F2.NP = F.NP AND ISNULL(F2.Item, '0000') = ISNULL(F.Item, '0000') AND F2.Eliminado = 0)))
+                  AND M.NombreColor = C.NombreColor AND M.Gramos = 0 AND M.CodigoMerma = 'NO_MERMA'
             ) THEN 1 ELSE 0 END AS BIT) AS BloqueoMerma,
             
             -- Bandera de Bloqueo Ajuste
             CAST(CASE WHEN EXISTS (
                 SELECT 1 FROM LIQ_OperacionesDetalle 
-                WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND Cantidad = 0 AND Motivo = 'No existe ajuste'
+                WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND Cantidad = 0 AND Motivo = 'No existe ajuste'
             ) THEN 1 ELSE 0 END AS BIT) AS BloqueoAjuste
             
         FROM LIQ_Formulas F
@@ -824,15 +1185,16 @@ namespace AppGenReceta.DA
               (@Estado = 'Cerrada' AND F.Estado IN ('Terminado', 'Cerrada')) OR
               (@Estado NOT IN ('Activa', 'Cerrada') AND F.Estado = @Estado)
           )
+          AND (@idFormula IS NULL OR F.IdFormula = @idFormula)
           AND (@npFiltro IS NULL OR F.NP = @npFiltro)
           AND (@itemFiltro IS NULL OR ISNULL(F.Item, '0000') = @itemFiltro)
           AND EXISTS (
-              SELECT 1 FROM LIQ_REQ_Recepciones R 
-              WHERE R.CodOrdPro = F.NP OR R.CodOrdPro = (CASE WHEN ISNULL(F.Item, '0000') = '0000' THEN F.NP ELSE F.NP + '-' + F.Item END)
+              SELECT 1 FROM LIQ_REQ_Recepciones R
+              WHERE R.CodOrdPro = F.NP OR R.CodOrdPro = (CASE WHEN ISNULL(F.Item, '0000') = '0000' THEN F.NP ELSE F.NP + '-' + F.Item END) {OR_GRUPO_RECEP}
           )
     )
-    SELECT 
-        NP, Item, Pantone, CodigoInsumo, NombreInsumo, Tecnica, UM, Requerido,
+    SELECT
+        IdFormula, NP, Item, Pantone, CodigoInsumo, NombreInsumo, Tecnica, UM, Requerido,
         
         StockOperativo, 
         StockRecibido, 
@@ -861,12 +1223,17 @@ namespace AppGenReceta.DA
         Trazabilidad, BloqueoMerma, BloqueoAjuste
     FROM CTE_Base;
                     ";
+                    // Recepciones de cualquier NP del grupo de la fórmula (principal + secundarias)
+                    sql = sql.Replace("{OR_GRUPO_RECEP}", GruposNPDisponibles()
+                        ? "OR R.CodOrdPro IN (SELECT G.NP FROM dbo.LIQ_FormulaNPs G WHERE G.IdFormula = F.IdFormula)"
+                        : "");
 
                     SqlCommand cmd = new SqlCommand(sql, cnx);
                     cmd.CommandType = CommandType.Text;
                     cmd.Parameters.AddWithValue("@Estado", estado);
                     cmd.Parameters.AddWithValue("@npFiltro", string.IsNullOrEmpty(npFiltro) ? (object)DBNull.Value : npFiltro);
                     cmd.Parameters.AddWithValue("@itemFiltro", string.IsNullOrEmpty(itemFiltro) ? (object)DBNull.Value : itemFiltro);
+                    cmd.Parameters.AddWithValue("@idFormula", idFormula.HasValue ? (object)idFormula.Value : DBNull.Value);
                     cnx.Open();
 
                     using (SqlDataReader dr = cmd.ExecuteReader())
@@ -875,8 +1242,10 @@ namespace AppGenReceta.DA
                         {
                             lista.Add(new LIQ_LiquidacionConsolidadaBE
                             {
+                                IdFormula = Convert.ToInt32(dr["IdFormula"]),
                                 NP = dr["NP"].ToString(),
                                 Item = dr["Item"] != DBNull.Value ? dr["Item"].ToString() : "",
+                                Combo = dr["Combo"].ToString(),
                                 Cliente = dr["Cliente"].ToString(),
                                 Estilo = dr["Estilo"].ToString(),
                                 Temporada = dr["Temporada"].ToString(),
@@ -893,11 +1262,11 @@ namespace AppGenReceta.DA
                         {
                             while (dr.Read())
                             {
-                                string np = dr["NP"].ToString();
-                                string itemStr = dr["Item"] != DBNull.Value ? dr["Item"].ToString() : "";
+                                int idFormulaFila = Convert.ToInt32(dr["IdFormula"]);
                                 string pantone = dr["Pantone"].ToString();
 
-                                var cabecera = lista.Find(x => x.NP == np && (x.Item == itemStr || (string.IsNullOrEmpty(x.Item) && string.IsNullOrEmpty(itemStr))));
+                                // Cada combo es una fórmula distinta: se asocia por IdFormula, no por NP-Item
+                                var cabecera = lista.Find(x => x.IdFormula == idFormulaFila);
                                 if (cabecera != null)
                                 {
                                     var color = cabecera.Colores.Find(c => c.Pantone == pantone);
@@ -1023,7 +1392,7 @@ namespace AppGenReceta.DA
             return lista;
         }
 
-        public LIQ_SaldosPopupBE ObtenerSaldosPopup(string np, string codInsumo, string nombreColor = null, int? idVisita = null)
+        public LIQ_SaldosPopupBE ObtenerSaldosPopup(string np, string codInsumo, string nombreColor = null, int? idVisita = null, int? idFormula = null)
         {
             LIQ_SaldosPopupBE saldos = new LIQ_SaldosPopupBE();
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
@@ -1051,7 +1420,7 @@ namespace AppGenReceta.DA
     SELECT @StockSolicitud = ISNULL(SUM(D.CantidadRecibida * 1000.00), 0)
     FROM LIQ_REQ_RecepcionesDetalle D
     INNER JOIN LIQ_REQ_Recepciones R ON D.NumRequerimiento = R.NumRequerimiento
-    WHERE R.CodOrdPro IN (@NP, @RealNP) AND D.CodInsumo = @CodInsumo;
+    WHERE (R.CodOrdPro IN (@NP, @RealNP) {OR_GRUPO_POPUP}) AND D.CodInsumo = @CodInsumo;
 
     DECLARE @ConsumidoOperativoGlobal DECIMAL(18,4) = ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE CodInsumo = @CodInsumo AND TipoOperacion IN ('Consumo', 'Consumo Desarrollo') AND FuenteConsumo = 'Stock Inicial'), 0);
     DECLARE @AjusteOperativoGlobal DECIMAL(18,4) = ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE CodInsumo = @CodInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo = 'Stock Inicial'), 0);
@@ -1104,24 +1473,29 @@ namespace AppGenReceta.DA
             THEN 'Stock Merma (' + MermaReutilizada + ')'
             ELSE ISNULL(FuenteConsumo, 'Sin especificar')
         END AS FuenteConsumo,
-        Cantidad
+        Cantidad,
+        ISNULL(Motivo, '') AS Motivo
     FROM LIQ_OperacionesDetalle
     WHERE CodInsumo = @CodInsumo AND TipoOperacion IN ('Consumo', 'Consumo Desarrollo')
       AND (@NombreColor IS NULL OR NombreColor = @NombreColor)
       AND (
             (@IdVisita IS NOT NULL AND IdVisita = @IdVisita)
             OR 
-            (@IdVisita IS NULL AND NP IN (@NP, @RealNP))
+            (@IdVisita IS NULL AND NP IN (@NP, @RealNP) AND (@IdFormula IS NULL OR IdFormula IS NULL OR IdFormula = @IdFormula))
           )
     ORDER BY FechaRegistro DESC;
                 ";
-                
+                sql = sql.Replace("{OR_GRUPO_POPUP}", GruposNPDisponibles()
+                    ? "OR (@IdFormula IS NOT NULL AND R.CodOrdPro IN (SELECT G.NP FROM dbo.LIQ_FormulaNPs G WHERE G.IdFormula = @IdFormula))"
+                    : "");
+
                 SqlCommand cmd = new SqlCommand(sql, cnx);
                 cmd.CommandType = CommandType.Text;
                 cmd.Parameters.AddWithValue("@NP", np ?? "");
                 cmd.Parameters.AddWithValue("@CodInsumo", codInsumo);
                 cmd.Parameters.AddWithValue("@NombreColor", string.IsNullOrEmpty(nombreColor) ? (object)DBNull.Value : nombreColor);
                 cmd.Parameters.AddWithValue("@IdVisita", idVisita.HasValue ? (object)idVisita.Value : DBNull.Value);
+                cmd.Parameters.AddWithValue("@IdFormula", idFormula.HasValue ? (object)idFormula.Value : DBNull.Value);
                 cnx.Open();
                 using (SqlDataReader dr = cmd.ExecuteReader())
                 {
@@ -1143,7 +1517,8 @@ namespace AppGenReceta.DA
                                 Fecha = Convert.ToDateTime(dr["FechaRegistro"]).ToString("dd/MM/yyyy HH:mm"),
                                 Usuario = dr["UsuarioRegistro"].ToString(),
                                 Fuente = dr["FuenteConsumo"] != DBNull.Value ? dr["FuenteConsumo"].ToString() : "N/A",
-                                Cantidad = Convert.ToDecimal(dr["Cantidad"])
+                                Cantidad = Convert.ToDecimal(dr["Cantidad"]),
+                                Motivo = dr["Motivo"].ToString()
                             });
                         }
                     }
@@ -1221,20 +1596,37 @@ namespace AppGenReceta.DA
                         WHERE Gramos <= 0 AND CodigoMerma <> 'NO_MERMA';
 
                         DECLARE @IdFormulaColor INT = NULL;
-                        SELECT TOP 1 @IdFormulaColor = C.IdFormulaColor 
-                        FROM LIQ_FormulaColores C
-                        INNER JOIN LIQ_Formulas F ON C.IdFormula = F.IdFormula
-                        WHERE F.NP = @NP AND C.NombreColor = @NombreColor;
+                        DECLARE @NPReal VARCHAR(100) = @NP;
+                        IF @IdFormulaSel IS NOT NULL
+                            SELECT TOP 1 @IdFormulaColor = C.IdFormulaColor, @NPReal = F.NP
+                            FROM LIQ_FormulaColores C
+                            INNER JOIN LIQ_Formulas F ON C.IdFormula = F.IdFormula
+                            WHERE F.IdFormula = @IdFormulaSel AND C.NombreColor = @NombreColor;
+                        ELSE
+                            SELECT TOP 1 @IdFormulaColor = C.IdFormulaColor
+                            FROM LIQ_FormulaColores C
+                            INNER JOIN LIQ_Formulas F ON C.IdFormula = F.IdFormula
+                            WHERE F.NP = @NP AND C.NombreColor = @NombreColor;
 
-                        IF NOT EXISTS (SELECT 1 FROM LIQ_MER_MermasColor WHERE NP = @NP AND NombreColor = @NombreColor)
+                        IF NOT EXISTS (
+                            SELECT 1 FROM LIQ_MER_MermasColor M
+                            WHERE M.NombreColor = @NombreColor
+                              AND ((@IdFormulaSel IS NULL AND M.NP = @NP)
+                                OR (@IdFormulaSel IS NOT NULL AND (M.IdFormula = @IdFormulaSel
+                                    OR (M.IdFormula IS NULL AND EXISTS (
+                                        SELECT 1 FROM LIQ_Formulas F
+                                        WHERE F.IdFormula = @IdFormulaSel
+                                          AND M.NP IN (F.NP, F.NP + '-' + ISNULL(F.Item, ''))
+                                          AND F.IdFormula = (SELECT MIN(F2.IdFormula) FROM LIQ_Formulas F2 WHERE F2.NP = F.NP AND ISNULL(F2.Item, '0000') = ISNULL(F.Item, '0000') AND F2.Eliminado = 0)))))))
                         BEGIN
-                            INSERT INTO LIQ_MER_MermasColor (IdFormulaColor, NP, NombreColor, Gramos, CodigoMerma, FechaRegistro, UsuarioRegistro)
-                            VALUES (@IdFormulaColor, @NP, @NombreColor, 0, 'NO_MERMA', GETDATE(), @Usuario);
+                            INSERT INTO LIQ_MER_MermasColor (IdFormulaColor, NP, NombreColor, Gramos, CodigoMerma, FechaRegistro, UsuarioRegistro, IdFormula)
+                            VALUES (@IdFormulaColor, @NPReal, @NombreColor, 0, 'NO_MERMA', GETDATE(), @Usuario, @IdFormulaSel);
                         END
                     ";
                     SqlCommand cmd = new SqlCommand(query, cnx);
                     cmd.CommandType = CommandType.Text;
                     cmd.Parameters.AddWithValue("@NP", merma.NP);
+                    cmd.Parameters.AddWithValue("@IdFormulaSel", merma.IdFormula.HasValue ? (object)merma.IdFormula.Value : DBNull.Value);
                     cmd.Parameters.AddWithValue("@NombreColor", merma.NombreColor);
                     cmd.Parameters.AddWithValue("@Usuario", usuario);
                     cnx.Open();
@@ -1248,7 +1640,9 @@ namespace AppGenReceta.DA
                     cmd.Parameters.AddWithValue("@NP", merma.NP);
                     cmd.Parameters.AddWithValue("@NombreColor", merma.NombreColor);
                     cmd.Parameters.AddWithValue("@Gramos", merma.Gramos);
-                    
+                    if (merma.IdFormula.HasValue)
+                        cmd.Parameters.AddWithValue("@IdFormulaSel", merma.IdFormula.Value);
+
                     if (string.IsNullOrEmpty(merma.FechaVencimiento))
                         cmd.Parameters.AddWithValue("@FechaVencimiento", DBNull.Value);
                     else
@@ -1323,7 +1717,7 @@ namespace AppGenReceta.DA
             return lista;
         }
 
-        public List<LIQ_MermaHistoricoBE> ObtenerMermasPorColor(string np, string nombreColor)
+        public List<LIQ_MermaHistoricoBE> ObtenerMermasPorColor(string np, string nombreColor, int? idFormula = null)
         {
             List<LIQ_MermaHistoricoBE> lista = new List<LIQ_MermaHistoricoBE>();
             try
@@ -1334,6 +1728,8 @@ namespace AppGenReceta.DA
                     cmd.CommandType = CommandType.StoredProcedure;
                     cmd.Parameters.AddWithValue("@NP", np);
                     cmd.Parameters.AddWithValue("@NombreColor", nombreColor);
+                    if (idFormula.HasValue)
+                        cmd.Parameters.AddWithValue("@IdFormulaSel", idFormula.Value);
                     cnx.Open();
 
                     using (SqlDataReader dr = cmd.ExecuteReader())
@@ -1358,7 +1754,7 @@ namespace AppGenReceta.DA
             return lista;
         }
 
-        public List<LIQ_AjusteHistoricoBE> ObtenerAjustesPorInsumo(string np, string codInsumo)
+        public List<LIQ_AjusteHistoricoBE> ObtenerAjustesPorInsumo(string np, string codInsumo, int? idFormula = null)
         {
             List<LIQ_AjusteHistoricoBE> lista = new List<LIQ_AjusteHistoricoBE>();
             try
@@ -1385,12 +1781,14 @@ namespace AppGenReceta.DA
                             LIQ_OperacionesDetalle
                         WHERE 
                             TipoOperacion = 'Ajuste'
-                            AND NP IN (@NP, @RealNP) 
+                            AND NP IN (@NP, @RealNP)
+                            AND (@IdFormula IS NULL OR IdFormula IS NULL OR IdFormula = @IdFormula)
                             AND CodInsumo = @CodInsumo
-                        ORDER BY 
+                        ORDER BY
                             FechaRegistro DESC;";
                     SqlCommand cmd = new SqlCommand(sql, cnx);
                     cmd.CommandType = CommandType.Text;
+                    cmd.Parameters.AddWithValue("@IdFormula", idFormula.HasValue ? (object)idFormula.Value : DBNull.Value);
                     cmd.Parameters.AddWithValue("@NP", np);
                     cmd.Parameters.AddWithValue("@CodInsumo", codInsumo);
                     cnx.Open();
@@ -1453,7 +1851,7 @@ namespace AppGenReceta.DA
         // MAQUINA DE ESTADOS
         // =======================================================================
 
-        public LIQ_TransicionResultadoBE AvanzarEstadoNP(string np, string nuevoEstado, string usuario)
+        public LIQ_TransicionResultadoBE AvanzarEstadoNP(string np, string nuevoEstado, string usuario, int? idFormula = null)
         {
             var resultado = new LIQ_TransicionResultadoBE();
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
@@ -1463,6 +1861,8 @@ namespace AppGenReceta.DA
                 cmd.Parameters.AddWithValue("@NP", np);
                 cmd.Parameters.AddWithValue("@NuevoEstado", nuevoEstado);
                 cmd.Parameters.AddWithValue("@Usuario", usuario);
+                if (idFormula.HasValue)
+                    cmd.Parameters.AddWithValue("@IdFormulaSel", idFormula.Value);
 
                 SqlParameter pResultado = new SqlParameter("@Resultado", SqlDbType.Int) { Direction = ParameterDirection.Output };
                 SqlParameter pMensaje = new SqlParameter("@Mensaje", SqlDbType.VarChar, 500) { Direction = ParameterDirection.Output };
@@ -1478,7 +1878,7 @@ namespace AppGenReceta.DA
             return resultado;
         }
 
-        public void RegistrarNoMermaGlobal(string np, string usuario)
+        public void RegistrarNoMermaGlobal(string np, string usuario, int? idFormula = null)
         {
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
             {
@@ -1486,12 +1886,14 @@ namespace AppGenReceta.DA
                 cmd.CommandType = CommandType.StoredProcedure;
                 cmd.Parameters.AddWithValue("@NP", np);
                 cmd.Parameters.AddWithValue("@Usuario", usuario);
+                if (idFormula.HasValue)
+                    cmd.Parameters.AddWithValue("@IdFormulaSel", idFormula.Value);
                 cnx.Open();
                 cmd.ExecuteNonQuery();
             }
         }
 
-        public void RegistrarNoAjusteGlobal(string np, string usuario)
+        public void RegistrarNoAjusteGlobal(string np, string usuario, int? idFormula = null)
         {
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
             {
@@ -1499,12 +1901,14 @@ namespace AppGenReceta.DA
                 cmd.CommandType = CommandType.StoredProcedure;
                 cmd.Parameters.AddWithValue("@NP", np);
                 cmd.Parameters.AddWithValue("@Usuario", usuario);
+                if (idFormula.HasValue)
+                    cmd.Parameters.AddWithValue("@IdFormulaSel", idFormula.Value);
                 cnx.Open();
                 cmd.ExecuteNonQuery();
             }
         }
 
-        public LIQ_TransicionResultadoBE TerminarNP(string np, string destinoGlobal, string usuario)
+        public LIQ_TransicionResultadoBE TerminarNP(string np, string destinoGlobal, string usuario, int? idFormula = null)
         {
             var resultado = new LIQ_TransicionResultadoBE();
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
@@ -1514,6 +1918,8 @@ namespace AppGenReceta.DA
                 cmd.Parameters.AddWithValue("@NP", np);
                 cmd.Parameters.AddWithValue("@DestinoGlobal", destinoGlobal);
                 cmd.Parameters.AddWithValue("@Usuario", usuario);
+                if (idFormula.HasValue)
+                    cmd.Parameters.AddWithValue("@IdFormulaSel", idFormula.Value);
 
                 cnx.Open();
                 using (SqlDataReader dr = cmd.ExecuteReader())

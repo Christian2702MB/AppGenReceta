@@ -21,6 +21,18 @@ namespace AppGenReceta.Web.Controllers
             string rol = Session["RolUsuario"] != null ? Session["RolUsuario"].ToString() : "";
             if (rol != "Liquidador" && filterContext.ActionDescriptor.ActionName != "ObtenerNPsPendientes")
             {
+                // En llamadas AJAX un redirect devuelve el HTML del login y el JS muestra "Error" sin texto.
+                // Se responde JSON para que la pantalla indique que la sesión expiró.
+                if (filterContext.HttpContext.Request.IsAjaxRequest())
+                {
+                    const string msgSesion = "Su sesión expiró o no tiene perfil Liquidador. Recargue la página e inicie sesión nuevamente.";
+                    filterContext.Result = new JsonResult
+                    {
+                        Data = new { success = false, sesionExpirada = true, message = msgSesion, error = msgSesion },
+                        JsonRequestBehavior = JsonRequestBehavior.AllowGet
+                    };
+                    return;
+                }
                 filterContext.Result = new RedirectToRouteResult(new System.Web.Routing.RouteValueDictionary(new { controller = "Home", action = "Index" }));
                 return;
             }
@@ -49,8 +61,28 @@ namespace AppGenReceta.Web.Controllers
 
             ViewBag.Usuario = Session["NombreUsuario"];
             ViewBag.Correo = Session["CorreoUsuario"];
+            ViewBag.PuedeEliminar = PuedeEliminarFormula();
 
             return View();
+        }
+
+        private const string AccionEliminarFormula = "ELIMINAR_FORMULA";
+
+        /// <summary>
+        /// Usuario habilitado en LIQ_UsuariosAutorizados para eliminar fórmulas.
+        /// Si la tabla/SP aún no existe en la BD, el botón simplemente no se muestra.
+        /// </summary>
+        private bool PuedeEliminarFormula()
+        {
+            try
+            {
+                string codUsuario = Session["Cod_Usuario"] != null ? Session["Cod_Usuario"].ToString() : "";
+                return bl.UsuarioAutorizado(codUsuario, AccionEliminarFormula);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         // ==========================================
@@ -73,12 +105,24 @@ namespace AppGenReceta.Web.Controllers
 
                 ViewBag.FechaInicio = start;
                 ViewBag.FechaFin = end;
+                ViewBag.PuedeEliminar = PuedeEliminarFormula();
 
                 // Formatear a dd/MM/yyyy para la BD
                 string fechaInicioDB = DateTime.ParseExact(start, "yyyy-MM-dd", null).ToString("dd/MM/yyyy");
                 string fechaFinDB = DateTime.ParseExact(end, "yyyy-MM-dd", null).ToString("dd/MM/yyyy");
 
                 List<LIQ_FormulaBE> lista = bl.ListarFormulas(fechaInicioDB, fechaFinDB);
+
+                // Condiciones de eliminación por fórmula (solo se consultan si el usuario puede eliminar)
+                var estadosEliminacion = new Dictionary<int, LIQ_EstadoEliminacionBE>();
+                if (ViewBag.PuedeEliminar == true && lista.Count > 0)
+                {
+                    try { estadosEliminacion = bl.ObtenerEstadoEliminacion(lista.Select(f => f.IdFormula)); }
+                    catch { ViewBag.PuedeEliminar = false; } // SP aún no desplegado
+                }
+                ViewBag.EstadosEliminacion = estadosEliminacion;
+                ViewBag.GruposNP = ObtenerGruposSeguro(() => bl.ObtenerGruposNPFormulas(lista.Select(f => f.IdFormula)));
+
                 return View(lista);
             }
             catch (Exception ex)
@@ -101,6 +145,7 @@ namespace AppGenReceta.Web.Controllers
 
             // Cargar directamente la lista de recetas que cumplen las reglas de negocio
             List<LIQ_RecetaDisponibleBE> recetas = bl.ListarRecetasParaFormula();
+            ViewBag.GruposNP = ObtenerGruposSeguro(() => new VisitaBL().ObtenerGruposNPRecetas(recetas.Select(r => r.IdRecetas)));
             return View(recetas);
         }
 
@@ -151,6 +196,9 @@ namespace AppGenReceta.Web.Controllers
 
                 if (idFormula > 0)
                 {
+                    // Copiar a la fórmula el grupo de NP aprobado de la receta (si lo tiene)
+                    try { bl.SincronizarGrupoFormula(idFormula, usuario); } catch { }
+
                     return Json(new
                     {
                         success = true,
@@ -194,7 +242,60 @@ namespace AppGenReceta.Web.Controllers
             formula.IsReadOnly = formula.EstaCerrado && rolActual != "Administrador";
 
             ViewBag.RolActual = rolActual;
+            var grupos = ObtenerGruposSeguro(() => bl.ObtenerGruposNPFormulas(new[] { id }));
+            List<NPGrupoBE> grupo;
+            ViewBag.GrupoNP = grupos.TryGetValue(id, out grupo) ? grupo : new List<NPGrupoBE>();
             return View(formula);
+        }
+
+        /// <summary>
+        /// Lee grupos de NP sin romper la pantalla si el script de grupos aún no se ejecutó.
+        /// </summary>
+        private static Dictionary<int, List<NPGrupoBE>> ObtenerGruposSeguro(Func<Dictionary<int, List<NPGrupoBE>>> obtener)
+        {
+            try { return obtener(); }
+            catch { return new Dictionary<int, List<NPGrupoBE>>(); }
+        }
+
+        /// <summary>
+        /// Copia a la fórmula el grupo de NP aprobado de su receta (principal + secundarias) y
+        /// actualiza sus prendas con la suma del grupo.
+        /// </summary>
+        [HttpPost]
+        public JsonResult SincronizarGrupoFormula(int id)
+        {
+            try
+            {
+                if (Session["NombreUsuario"] == null)
+                    return Json(new { success = false, message = "Sesión expirada" });
+
+                string usuario = Session["Cod_Usuario"] != null ? Session["Cod_Usuario"].ToString() : Session["NombreUsuario"].ToString();
+                var r = bl.SincronizarGrupoFormula(id, usuario);
+                var grupos = ObtenerGruposSeguro(() => bl.ObtenerGruposNPFormulas(new[] { id }));
+                List<NPGrupoBE> grupo;
+                return Json(new { success = r.Exito, message = r.Mensaje, grupo = grupos.TryGetValue(id, out grupo) ? grupo : new List<NPGrupoBE>() });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Si la NP es secundaria de una liquidación, devuelve esa liquidación (aviso en Requerimientos).
+        /// </summary>
+        [HttpGet]
+        public JsonResult ObtenerGrupoDeNP(string np)
+        {
+            try
+            {
+                string principal = bl.ObtenerFormulaPrincipalDeNP(np);
+                return Json(new { success = true, principal = principal }, JsonRequestBehavior.AllowGet);
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
         }
 
         /// <summary>
@@ -249,19 +350,90 @@ namespace AppGenReceta.Web.Controllers
 
 
         /// <summary>
-        /// Elimina lógicamente una fórmula.
+        /// Lo que implica retirar el combo: motivo de bloqueo, consumos que se anularán y NP del grupo.
+        /// </summary>
+        [HttpPost]
+        public JsonResult PrevisualizarRetiroFormula(int id)
+        {
+            try
+            {
+                if (Session["NombreUsuario"] == null || Session["Cod_Usuario"] == null)
+                    return Json(new { success = false, message = "Sesión expirada" });
+
+                if (!PuedeEliminarFormula())
+                    return Json(new { success = false, message = "Su usuario no está autorizado para retirar liquidaciones." });
+
+                var p = bl.PrevisualizarRetiroFormula(id);
+                return Json(new
+                {
+                    success = true,
+                    bloqueo = p.Bloqueo,
+                    consumos = p.Consumos,
+                    totalCantidad = p.Consumos.Sum(c => c.Cantidad),
+                    npsGrupo = p.NPsGrupo
+                });
+            }
+            catch (System.Data.SqlClient.SqlException ex)
+            {
+                // Si aún no se ejecutó Retirar_Operacion_Con_Consumos.sql, el SP no existe
+                return Json(new { success = false, message = "No se pudo consultar el retiro. Verifique que se haya ejecutado el script Retirar_Operacion_Con_Consumos.sql. Detalle: " + ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Retira una liquidación (combo) del Control Operativo. Paso previo a eliminar la fórmula.
+        /// Solo usuarios autorizados y estado Activa. Si el combo solo tiene consumos propios, el SP los
+        /// anula en la misma transacción (validado en LIQ_SP_RetirarFormulaOperacion).
+        /// </summary>
+        [HttpPost]
+        public JsonResult RetirarFormulaOperacion(int id, string comentario, int consumosEsperados = 0)
+        {
+            try
+            {
+                if (Session["NombreUsuario"] == null || Session["Cod_Usuario"] == null)
+                    return Json(new { success = false, message = "Sesión expirada" });
+
+                if (string.IsNullOrWhiteSpace(comentario))
+                    return Json(new { success = false, message = "El motivo es obligatorio." });
+
+                if (!PuedeEliminarFormula())
+                    return Json(new { success = false, message = "Su usuario no está autorizado para retirar liquidaciones." });
+
+                var resultado = bl.RetirarFormulaOperacion(id, Session["NombreUsuario"].ToString(), comentario.Trim(), Session["Cod_Usuario"].ToString(), consumosEsperados);
+                return Json(new { success = resultado.Exito, message = resultado.Mensaje });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Elimina lógicamente una fórmula (un combo NP-Item-Combo).
+        /// Solo usuarios autorizados, fuera de Operaciones y sin movimientos (validado en LIQ_SP_EliminarFormula).
         /// </summary>
         [HttpPost]
         public JsonResult EliminarFormula(int id, string comentario)
         {
             try
             {
-                string usuario = Session["NombreUsuario"] != null ? Session["NombreUsuario"].ToString() : "GUEST";
-                bool resultado = bl.EliminarFormula(id, usuario, comentario);
-                if (resultado)
-                    return Json(new { success = true, message = "Fórmula eliminada correctamente." });
-                else
-                    return Json(new { success = false, message = "No se pudo eliminar la fórmula." });
+                if (Session["NombreUsuario"] == null || Session["Cod_Usuario"] == null)
+                    return Json(new { success = false, message = "Sesión expirada" });
+
+                if (string.IsNullOrWhiteSpace(comentario))
+                    return Json(new { success = false, message = "El motivo de eliminación es obligatorio." });
+
+                if (!PuedeEliminarFormula())
+                    return Json(new { success = false, message = "Su usuario no está autorizado para eliminar fórmulas." });
+
+                string usuario = Session["NombreUsuario"].ToString();
+                string codUsuario = Session["Cod_Usuario"].ToString();
+                var resultado = bl.EliminarFormula(id, usuario, comentario.Trim(), codUsuario);
+                return Json(new { success = resultado.Exito, message = resultado.Mensaje });
             }
             catch (Exception ex)
             {
@@ -770,11 +942,19 @@ namespace AppGenReceta.Web.Controllers
                     var dict = new Dictionary<string, object>();
                     foreach (System.Data.DataColumn col in dt.Columns)
                     {
-                        dict[col.ColumnName] = row[col];
+                        dict[col.ColumnName] = row[col] == DBNull.Value ? null : row[col];
                     }
                     list.Add(dict);
                 }
-                return Json(new { success = true, data = list, columns = dt.Columns.Cast<System.Data.DataColumn>().Select(c => c.ColumnName).ToList() }, JsonRequestBehavior.AllowGet);
+
+                // La matriz pivota una columna por fecha/NP/color y crece rápido: supera el límite
+                // por defecto de JavaScriptSerializer (2 MB) y la serialización fallaba con HTTP 500.
+                return new JsonResult
+                {
+                    Data = new { success = true, data = list, columns = dt.Columns.Cast<System.Data.DataColumn>().Select(c => c.ColumnName).ToList() },
+                    MaxJsonLength = int.MaxValue,
+                    JsonRequestBehavior = JsonRequestBehavior.AllowGet
+                };
             }
             catch (Exception ex)
             {
@@ -972,11 +1152,11 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpGet]
-        public JsonResult ObtenerLiquidacionesConsolidadas(string estado, string npFiltro = null, string itemFiltro = null)
+        public JsonResult ObtenerLiquidacionesConsolidadas(string estado, string npFiltro = null, string itemFiltro = null, int? idFormula = null)
         {
             try
             {
-                var data = bl.ObtenerLiquidacionesConsolidadas(estado, npFiltro, itemFiltro);
+                var data = bl.ObtenerLiquidacionesConsolidadas(estado, npFiltro, itemFiltro, idFormula);
                 return Json(data, JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
@@ -1018,11 +1198,11 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpGet]
-        public JsonResult ObtenerSaldosInsumo(string np, string codInsumo)
+        public JsonResult ObtenerSaldosInsumo(string np, string codInsumo, int? idFormula = null)
         {
             try
             {
-                var data = bl.ObtenerSaldosPopup(np, codInsumo, null);
+                var data = bl.ObtenerSaldosPopup(np, codInsumo, null, null, idFormula);
                 return Json(data, JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
@@ -1052,12 +1232,14 @@ namespace AppGenReceta.Web.Controllers
             {
                 // Obtenemos los consolidados en estado Terminado (que son los que pasan a devolución)
                 var consolidados = bl.ObtenerLiquidacionesConsolidadas("Terminado");
-                var npData = consolidados.FirstOrDefault(x => x.NP == np);
-                
-                if (npData == null)
+                // Un NP puede tener varios Items/combos (una liquidación por IdFormula): se consolidan todos
+                var npData = consolidados.Where(x => x.NP == np).ToList();
+
+                if (npData.Count == 0)
                     return Json(new { success = false, message = "NP no encontrada o no está en estado Terminado." }, JsonRequestBehavior.AllowGet);
 
-                var insumosSobrantes = npData.Colores
+                var insumosSobrantes = npData
+                    .SelectMany(x => x.Colores)
                     .SelectMany(c => c.Insumos)
                     .GroupBy(i => new { i.Codigo, i.Nombre, i.UM })
                     .Select(g => new {
@@ -1106,7 +1288,7 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpPost]
-        public JsonResult HabilitarNP(string np)
+        public JsonResult HabilitarNP(string np, int? idFormula = null, string tipo = null)
         {
             try
             {
@@ -1114,6 +1296,17 @@ namespace AppGenReceta.Web.Controllers
                     return Json(new { success = false, message = "Sesión expirada" });
 
                 string usuario = Session["NombreUsuario"].ToString();
+
+                // Combo retirado de Operaciones: su NP-Item ya tiene recepción, solo se quita la marca de retiro
+                if (tipo == "REACTIVAR")
+                {
+                    if (!idFormula.HasValue)
+                        return Json(new { success = false, message = "No se indicó la liquidación a reactivar." });
+
+                    var r = bl.ReactivarFormulaOperacion(idFormula.Value, usuario);
+                    return Json(new { success = r.Exito, message = r.Mensaje });
+                }
+
                 string msj = bl.CrearRecepcionBlanco(np, usuario);
                 
                 if (msj.StartsWith("OK|"))
@@ -1146,11 +1339,11 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpGet]
-        public JsonResult ObtenerMermasPorColor(string np, string color)
+        public JsonResult ObtenerMermasPorColor(string np, string color, int? idFormula = null)
         {
             try
             {
-                var data = bl.ObtenerMermasPorColor(np, color);
+                var data = bl.ObtenerMermasPorColor(np, color, idFormula);
                 return Json(data, JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
@@ -1174,11 +1367,11 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpGet]
-        public JsonResult ObtenerAjustesPorInsumo(string np, string codInsumo)
+        public JsonResult ObtenerAjustesPorInsumo(string np, string codInsumo, int? idFormula = null)
         {
             try
             {
-                var data = bl.ObtenerAjustesPorInsumo(np, codInsumo);
+                var data = bl.ObtenerAjustesPorInsumo(np, codInsumo, idFormula);
                 return Json(data, JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
@@ -1206,7 +1399,7 @@ namespace AppGenReceta.Web.Controllers
         // =======================================================================
 
         [HttpPost]
-        public JsonResult AvanzarEstadoNP(string np, string nuevoEstado, bool hasNoMermaGlobal = false, bool hasNoAjusteGlobal = false)
+        public JsonResult AvanzarEstadoNP(string np, string nuevoEstado, bool hasNoMermaGlobal = false, bool hasNoAjusteGlobal = false, int? idFormula = null)
         {
             try
             {
@@ -1214,18 +1407,18 @@ namespace AppGenReceta.Web.Controllers
                     return Json(new { success = false, message = "Sesion expirada" });
 
                 string usuario = Session["NombreUsuario"].ToString();
-                
+
                 if (hasNoMermaGlobal && nuevoEstado == "Pendiente")
                 {
-                    bl.RegistrarNoMermaGlobal(np, usuario);
+                    bl.RegistrarNoMermaGlobal(np, usuario, idFormula);
                 }
 
                 if (hasNoAjusteGlobal && nuevoEstado == "Liquidado")
                 {
-                    bl.RegistrarNoAjusteGlobal(np, usuario);
+                    bl.RegistrarNoAjusteGlobal(np, usuario, idFormula);
                 }
 
-                var resultado = bl.AvanzarEstadoNP(np, nuevoEstado, usuario);
+                var resultado = bl.AvanzarEstadoNP(np, nuevoEstado, usuario, idFormula);
                 return Json(new { success = resultado.Exito, message = resultado.Mensaje });
             }
             catch (Exception ex)
@@ -1235,7 +1428,7 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpPost]
-        public JsonResult RegistrarNoMermaGlobal(string np)
+        public JsonResult RegistrarNoMermaGlobal(string np, int? idFormula = null)
         {
             try
             {
@@ -1243,10 +1436,10 @@ namespace AppGenReceta.Web.Controllers
                     return Json(new { success = false, message = "Sesion expirada" });
 
                 string usuario = Session["NombreUsuario"].ToString();
-                bl.RegistrarNoMermaGlobal(np, usuario);
+                bl.RegistrarNoMermaGlobal(np, usuario, idFormula);
 
                 // Auto-avanzar a Pendiente
-                var resultado = bl.AvanzarEstadoNP(np, "Pendiente", usuario);
+                var resultado = bl.AvanzarEstadoNP(np, "Pendiente", usuario, idFormula);
                 return Json(new { success = resultado.Exito, message = resultado.Exito ? "Merma global registrada y NP avanzada a Pendiente de Liquidacion." : resultado.Mensaje });
             }
             catch (Exception ex)
@@ -1256,7 +1449,7 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpPost]
-        public JsonResult RegistrarNoAjusteGlobal(string np)
+        public JsonResult RegistrarNoAjusteGlobal(string np, int? idFormula = null)
         {
             try
             {
@@ -1264,10 +1457,10 @@ namespace AppGenReceta.Web.Controllers
                     return Json(new { success = false, message = "Sesion expirada" });
 
                 string usuario = Session["NombreUsuario"].ToString();
-                bl.RegistrarNoAjusteGlobal(np, usuario);
+                bl.RegistrarNoAjusteGlobal(np, usuario, idFormula);
 
                 // Auto-avanzar a Liquidado
-                var resultado = bl.AvanzarEstadoNP(np, "Liquidado", usuario);
+                var resultado = bl.AvanzarEstadoNP(np, "Liquidado", usuario, idFormula);
                 return Json(new { success = resultado.Exito, message = resultado.Exito ? "Ajustes globales registrados y NP liquidada exitosamente." : resultado.Mensaje });
             }
             catch (Exception ex)
@@ -1277,7 +1470,7 @@ namespace AppGenReceta.Web.Controllers
         }
 
         [HttpPost]
-        public JsonResult TerminarNP(string np, string destinoGlobal)
+        public JsonResult TerminarNP(string np, string destinoGlobal, int? idFormula = null)
         {
             try
             {
@@ -1285,7 +1478,7 @@ namespace AppGenReceta.Web.Controllers
                     return Json(new { success = false, message = "Sesion expirada" });
 
                 string usuario = Session["NombreUsuario"].ToString();
-                var resultado = bl.TerminarNP(np, destinoGlobal, usuario);
+                var resultado = bl.TerminarNP(np, destinoGlobal, usuario, idFormula);
                 return Json(new { success = resultado.Exito, message = resultado.Mensaje });
             }
             catch (Exception ex)

@@ -1,0 +1,49 @@
+@{
+    ViewBag.Title = "Logística";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    bool esAdmin = Session["RolUsuario"] != null && Session["RolUsuario"].ToString() == "Administrador";
+}
+
+<link href="~/Content/Logistica.css?v=@DateTime.Now.Ticks" rel="stylesheet" />
+
+<div class="log-wrap">
+    <div class="log-head">
+        <div>
+            <h1><i class="fas fa-truck-ramp-box" style="margin-right:8px;"></i>Logística · Insumos de Estampado</h1>
+            <p>Anticipe las compras con la demanda proyectada de las NP y el consumo real de planta.</p>
+        </div>
+        @if (esAdmin)
+        {
+            <div class="acciones">
+                <a href="~/Home/MenuProveedor" class="btn btn-log"><i class="fas fa-arrow-left"></i> Regresar</a>
+            </div>
+        }
+    </div>
+
+    <div class="log-menu">
+        <a href="@Url.Action("Horizonte", "Logistica")" class="log-card c1">
+            <i class="fas fa-chart-line"></i>
+            <h3>Horizonte de Stock</h3>
+            <p>Demanda proyectada por semana frente al stock, con sugerido de compra.</p>
+            <span class="pregunta">¿Qué compro y cuándo?</span>
+        </a>
+        <a href="@Url.Action("ConsumoReal", "Logistica")" class="log-card c2">
+            <i class="fas fa-coins"></i>
+            <h3>Consumo Real</h3>
+            <p>Kilos consumidos por mes, monto valorizado y gramos por prenda.</p>
+            <span class="pregunta">¿Cuánto se consume y cuánto cuesta?</span>
+        </a>
+        <a href="@Url.Action("RecetaVsFormula", "Logistica")" class="log-card c3">
+            <i class="fas fa-scale-balanced"></i>
+            <h3>Receta vs Fórmula</h3>
+            <p>Compara lo que diseña Desarrollo con lo que formula Matizados.</p>
+            <span class="pregunta">¿Se respeta la receta?</span>
+        </a>
+        <a href="@Url.Action("Parametros", "Logistica")" class="log-card c4">
+            <i class="fas fa-sliders"></i>
+            <h3>Parámetros de Reposición</h3>
+            <p>Plazo de reposición, stock de seguridad y lote mínimo por insumo.</p>
+            <span class="pregunta">¿Con qué reglas se calcula?</span>
+        </a>
+    </div>
+</div>

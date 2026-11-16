@@ -19,6 +19,7 @@ namespace AppGenReceta.BE
         public string FuenteConsumo { get; set; }
         public string NombreColor { get; set; }
         public int? IdVisita { get; set; }
+        public int? IdFormula { get; set; }
     }
 
     /// <summary>
@@ -65,8 +66,10 @@ namespace AppGenReceta.BE
     [Serializable]
     public class LIQ_MenuNP_BE
     {
+        public int IdFormula { get; set; }
         public string NP { get; set; }
         public string Item { get; set; }
+        public string Combo { get; set; }
         public string Cliente { get; set; }
         public string Estilo { get; set; }
         public string Temporada { get; set; }
@@ -74,6 +77,8 @@ namespace AppGenReceta.BE
         public string Estado { get; set; }
         public string Creacion { get; set; }
         public string Cierre { get; set; }
+        /// <summary>NP del grupo de la fórmula (vacío si solo tiene su NP).</summary>
+        public List<NPGrupoBE> GrupoNP { get; set; }
     }
 
     /// <summary>
@@ -82,8 +87,10 @@ namespace AppGenReceta.BE
     [Serializable]
     public class LIQ_LiquidacionConsolidadaBE
     {
+        public int IdFormula { get; set; }
         public string NP { get; set; }
         public string Item { get; set; }
+        public string Combo { get; set; }
         public string Cliente { get; set; }
         public string Estilo { get; set; }
         public string Temporada { get; set; }
@@ -172,6 +179,8 @@ namespace AppGenReceta.BE
         public string Usuario { get; set; }
         public string Fuente { get; set; }
         public decimal Cantidad { get; set; }
+        /// <summary>Motivo del movimiento (incluye "[Cálculo: ...]" si la cantidad se ingresó como suma/resta).</summary>
+        public string Motivo { get; set; }
     }
 
     [Serializable]
@@ -199,10 +208,55 @@ namespace AppGenReceta.BE
     [Serializable]
     public class LIQ_MermaColorRegistroBE
     {
+        public int? IdFormula { get; set; }
         public string NP { get; set; }
         public string NombreColor { get; set; }
         public decimal Gramos { get; set; }
         public string FechaVencimiento { get; set; }
+    }
+
+    /// <summary>
+    /// Condiciones de eliminación de una fórmula (pantalla Fórmulas de Producción)
+    /// </summary>
+    [Serializable]
+    public class LIQ_EstadoEliminacionBE
+    {
+        public int IdFormula { get; set; }
+        public bool EnOperacion { get; set; }
+        public bool TieneMovimientos { get; set; }
+        public bool RetiradaOperacion { get; set; }
+    }
+
+    /// <summary>
+    /// Previsualización de "Retirar de Operaciones": motivo de bloqueo (null = se puede),
+    /// consumos que se anularán y NP del grupo de la fórmula.
+    /// </summary>
+    [Serializable]
+    public class LIQ_RetiroPreviewBE
+    {
+        public string Bloqueo { get; set; }
+        public List<LIQ_RetiroConsumoBE> Consumos { get; set; }
+        public List<string> NPsGrupo { get; set; }
+
+        public LIQ_RetiroPreviewBE()
+        {
+            Consumos = new List<LIQ_RetiroConsumoBE>();
+            NPsGrupo = new List<string>();
+        }
+    }
+
+    [Serializable]
+    public class LIQ_RetiroConsumoBE
+    {
+        public int IdOperacion { get; set; }
+        public string CodInsumo { get; set; }
+        public string Descripcion { get; set; }
+        public string NombreColor { get; set; }
+        public decimal Cantidad { get; set; }
+        public string FuenteConsumo { get; set; }
+        public string MermaReutilizada { get; set; }
+        public string FechaRegistro { get; set; }
+        public string UsuarioRegistro { get; set; }
     }
 
     /// <summary>

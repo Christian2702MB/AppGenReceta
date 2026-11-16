@@ -107,6 +107,10 @@ namespace AppGenReceta.Web.Controllers
                         {
                             result = new { result = "success", title = "Satisfactorio", message = "Ingresó Correctamente.", action = Url.Action("Index", "Movimientos") };
                         }
+                        else if (usuarioLogueado.NombreRol == "Logistica")
+                        {
+                            result = new { result = "success", title = "Satisfactorio", message = "Ingresó Correctamente.", action = Url.Action("Index", "Logistica") };
+                        }
                         else
                         {
                             result = new { result = "success", title = "Satisfactorio", message = "Ingresó Correctamente.", action = Url.Action("MenuProveedor", "Home") };
@@ -454,7 +458,8 @@ namespace AppGenReceta.Web.Controllers
                         CodEstiloCliente = x.CodEstiloCliente,
                         CodEstiloPropio = x.CodEstiloPropio
                     }).ToList(),
-                    Combos = datosCompletos.Combos
+                    Combos = datosCompletos.Combos,
+                    ClienteEspecial = datosCompletos.ClienteEspecial
                 };
 
                 return Json(resultado, JsonRequestBehavior.AllowGet);
@@ -909,6 +914,106 @@ namespace AppGenReceta.Web.Controllers
             }
         }
         //Fin de Mantemiento de Roles
+
+        // ==========================================
+        // SINCRONIZAR NP / PRENDAS DE RECETAS DESDE EL ERP (solo Administrador)
+        // ==========================================
+        private bool EsAdministrador()
+        {
+            return Session["RolUsuario"] != null && Session["RolUsuario"].ToString() == "Administrador";
+        }
+
+        [NoCache]
+        public ActionResult SincronizarNPRecetas()
+        {
+            if (Session["Usuario"] == null || !EsAdministrador())
+                return RedirectToAction("Index", "Home");
+
+            ViewBag.Usuario = Session["NombreUsuario"];
+            ViewBag.Correo = Session["CorreoUsuario"];
+            ViewBag.FechaInicio = DateTime.Now.AddMonths(-1).ToString("yyyy-MM-dd");
+            ViewBag.FechaFin = DateTime.Now.ToString("yyyy-MM-dd");
+            return View();
+        }
+
+        [HttpGet]
+        public JsonResult ListarCandidatasNPRecetas(string start, string end)
+        {
+            try
+            {
+                if (!EsAdministrador())
+                    return Json(new { success = false, message = "Acceso denegado." }, JsonRequestBehavior.AllowGet);
+
+                DateTime fIni, fFin;
+                DateTime? inicio = DateTime.TryParseExact(start, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out fIni) ? fIni : (DateTime?)null;
+                DateTime? fin = DateTime.TryParseExact(end, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out fFin) ? fFin : (DateTime?)null;
+
+                var lista = new VisitaBL().ListarCandidatasNPRecetas(inicio, fin);
+                return new JsonResult
+                {
+                    Data = new { success = true, data = lista },
+                    MaxJsonLength = int.MaxValue,
+                    JsonRequestBehavior = JsonRequestBehavior.AllowGet
+                };
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
+        }
+
+        public class AprobacionNPReceta
+        {
+            public int IdRecetas { get; set; }
+            /// <summary>NP principal.</summary>
+            public string NP { get; set; }
+            /// <summary>NP secundarias del grupo (pueden venir vacías).</summary>
+            public List<string> Secundarias { get; set; }
+        }
+
+        [HttpPost]
+        public JsonResult AprobarNPRecetas(List<AprobacionNPReceta> items)
+        {
+            try
+            {
+                if (!EsAdministrador())
+                    return Json(new { success = false, message = "Acceso denegado. Solo un Administrador puede aprobar." });
+
+                if (items == null || items.Count == 0)
+                    return Json(new { success = false, message = "No hay recetas seleccionadas." });
+
+                string usuario = Session["Cod_Usuario"] != null ? Session["Cod_Usuario"].ToString() : Session["NombreUsuario"].ToString();
+                var bl = new VisitaBL();
+                var resultados = items.Select(i =>
+                {
+                    var secundarias = i.Secundarias ?? new List<string>();
+                    ResultadoOperacionBE r;
+                    try
+                    {
+                        // Guarda el grupo completo: principal + secundarias, prendas = suma del grupo
+                        r = bl.GuardarGrupoNPReceta(i.IdRecetas, i.NP, secundarias, usuario);
+                    }
+                    catch (System.Data.SqlClient.SqlException) when (secundarias.Count == 0)
+                    {
+                        // Script de grupos aún no ejecutado: se mantiene la aprobación de una sola NP
+                        r = bl.ActualizarNPPrendasReceta(i.IdRecetas, i.NP, usuario);
+                    }
+                    return new { idRecetas = i.IdRecetas, np = i.NP, secundarias = secundarias, exito = r.Exito, mensaje = r.Mensaje, prendas = r.Valor };
+                }).ToList();
+
+                int ok = resultados.Count(r => r.exito);
+                return Json(new
+                {
+                    success = ok > 0,
+                    message = ok + " de " + resultados.Count + " receta(s) actualizada(s).",
+                    resultados = resultados
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
 
 
 

@@ -104,6 +104,36 @@
         border-bottom: 5px solid #2980b9;
     }
 
+    /* Sincronización con el ERP (Verde) */
+    .card-sync .card-icon {
+        color: #16a34a;
+    }
+
+    .card-sync:hover {
+        border-bottom: 5px solid #16a34a;
+    }
+
+    /* Logística (Rojo ladrillo) */
+    .card-logistica .card-icon {
+        color: #b91c1c;
+    }
+
+    .card-logistica:hover {
+        border-bottom: 5px solid #b91c1c;
+    }
+
+    /* Menú de administrador: 5 tarjetas en una fila con el mismo ancho */
+    .cards-container.cards-admin {
+        max-width: 1440px;
+    }
+
+    .cards-admin .row > div {
+        flex: 1 1 0;
+        max-width: 280px;
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
     /* Modernización del Progress Loader */
     .submit-progress {
         position: fixed;
@@ -124,7 +154,7 @@
 @if (rolActual == "Administrador")
 {
     <div class="container main-section">
-        <div class="cards-container w-100">
+        <div class="cards-container cards-admin w-100">
             <div class="row justify-content-center">
                 <div class="col-md-5 mb-4">
                     <a href="~/Home/Visita" class="menu-card card-primary">
@@ -156,6 +186,28 @@
                         <div class="card-info">
                             <h3>Configuración</h3>
                             <p>Asignación de roles (V-E-A) y permisos del sistema.</p>
+                        </div>
+                    </a>
+                </div>
+                <div class="col-md-5 mb-4">
+                    <a href="~/Home/SincronizarNPRecetas" class="menu-card card-sync">
+                        <div class="card-icon">
+                            <i class="fas fa-sync-alt"></i>
+                        </div>
+                        <div class="card-info">
+                            <h3>NP y Prendas</h3>
+                            <p>Comparar con el ERP y aprobar NP y prendas de las recetas.</p>
+                        </div>
+                    </a>
+                </div>
+                <div class="col-md-5 mb-4">
+                    <a href="~/Logistica/Index" class="menu-card card-logistica">
+                        <div class="card-icon">
+                            <i class="fas fa-truck-ramp-box"></i>
+                        </div>
+                        <div class="card-info">
+                            <h3>Logística</h3>
+                            <p>Horizonte de stock, consumo real y receta vs fórmula.</p>
                         </div>
                     </a>
                 </div>

@@ -1,0 +1,581 @@
+﻿@{
+    ViewBag.Title = "NP y Prendas de Recetas";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet" />
+
+<style>
+    :root {
+        --hialpesa-blue: #002D72;
+        --hialpesa-accent: #16a34a;
+    }
+
+    .sync-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: 25px 0 20px; gap: 12px; }
+    .sync-header h1 { margin: 0; color: var(--hialpesa-blue); font-weight: 800; font-size: 28px; border-left: 6px solid var(--hialpesa-accent); padding-left: 15px; letter-spacing: -0.5px; }
+    .sync-header p { margin: 5px 0 0 21px; color: #6c757d; font-size: 14px; }
+
+    .btn-header-back { background: #f8f9fa; color: #6c757d; border: 1px solid #dee2e6; border-radius: 8px; font-weight: 600; padding: 10px 20px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-header-back:hover { background: #e2e6ea; color: #495057; text-decoration: none; }
+
+    .panel-filtros { background: #fff; border: 1px solid #e2e8f0; border-left: 6px solid var(--hialpesa-blue); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
+    .panel-filtros label { font-weight: 600; color: #334155; font-size: 13px; margin-bottom: 4px; display: block; }
+    .filtros-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+    .filtros-fila .form-control { height: 36px; border-radius: 8px; }
+
+    .kpis { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+    /* Filtro segmentado "Composición" */
+    .seg-composicion { display: inline-flex; align-items: center; gap: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 3px; }
+    .seg-label { font-size: 12px; font-weight: 600; color: #64748b; padding: 0 8px 0 6px; }
+    .seg-btn { border: 0; background: transparent; color: #334155; font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; transition: all .15s; }
+    .seg-btn:hover { background: #f1f5f9; }
+    .seg-btn.activo { background: #002D72; color: #fff; }
+    .seg-btn .fa-circle { font-size: 7px; }
+    .seg-num { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 8px; background: #f1f5f9; color: #475569; }
+    .seg-btn.activo .seg-num { background: rgba(255,255,255,.2); color: #fff; }
+    .resumen-filtros { font-size: 12.5px; color: #64748b; margin: -2px 0 10px 4px; }
+    .resumen-filtros b { color: #0f172a; }
+    .resumen-filtros .tag-filtro { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: #e8eef8; color: #002D72; font-weight: 600; }
+    .resumen-filtros a { margin-left: 10px; color: #b91c1c; font-weight: 600; cursor: pointer; text-decoration: none; }
+    /* Fila con varias NP: franja azul en el borde izquierdo */
+    #tblSync tr.multi-np > td:first-child { box-shadow: inset 3px 0 0 #002D72; }
+    .kpi { flex: 1 1 160px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 16px; cursor: pointer; transition: all .2s; }
+    .kpi:hover, .kpi.activo { border-color: var(--hialpesa-blue); box-shadow: 0 2px 8px rgba(0,45,114,.08); }
+    .kpi .kpi-num { font-size: 24px; font-weight: 800; line-height: 1.1; }
+    .kpi .kpi-txt { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: .5px; }
+    .kpi-total .kpi-num { color: var(--hialpesa-blue); }
+    .kpi-dif .kpi-num { color: #b45309; }
+    .kpi-ok .kpi-num { color: #15803d; }
+    .kpi-sin .kpi-num { color: #64748b; }
+
+    .barra-acciones { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+    .buscador { position: relative; flex: 0 1 380px; }
+    .buscador i { position: absolute; left: 12px; top: 11px; color: #94a3b8; }
+    .buscador input { padding-left: 34px; height: 36px; border-radius: 18px; }
+    .btn-aprobar-lote { background: var(--hialpesa-accent); border: 1px solid var(--hialpesa-accent); color: #fff; font-weight: 600; border-radius: 8px; padding: 8px 16px; }
+    .btn-aprobar-lote:hover, .btn-aprobar-lote:focus { background: #15803d; color: #fff; }
+    .btn-aprobar-lote[disabled] { opacity: .5; }
+
+    .tabla-wrap { background: #fff; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,.05); max-height: 620px; overflow: auto; }
+    #tblSync { margin: 0; font-size: 13px; }
+    #tblSync thead th { position: sticky; top: 0; z-index: 2; background: #f4f8fa; color: var(--hialpesa-blue); font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid #dee2e6; vertical-align: middle; text-align: center; }
+    #tblSync thead tr.grupo th { top: 0; background: #eef2f7; }
+    #tblSync thead th.g-actual { background: #f1f5f9; }
+    #tblSync thead th.g-erp { background: #ecfdf5; color: #166534; }
+    #tblSync td { vertical-align: middle; }
+    #tblSync td.col-actual { background: #fafbfc; }
+    #tblSync td.col-erp { background: #f7fdf9; }
+    .dato-principal { font-weight: 700; color: #1e293b; }
+    .dato-sec { display: block; font-size: 11px; color: #64748b; }
+    .valor-np { font-weight: 700; font-size: 14px; }
+    .tag-mv { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; background: #e0e7ff; color: #3730a3; margin-left: 4px; }
+    .tag-cerrada { color: #94a3b8; margin-left: 4px; }
+    .cambio { color: #b45309; font-weight: 800; }
+    .sel-np { min-width: 210px; height: 32px; border-radius: 6px; font-size: 13px; }
+    .aviso-item { display: block; font-size: 11px; color: #b45309; margin-top: 3px; }
+
+    .badge-est { display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .est-ok { background: #dcfce7; color: #166534; }
+    .est-dif { background: #fef3c7; color: #92400e; }
+    .est-sin { background: #f1f5f9; color: #64748b; }
+
+    .btn-aprobar-fila { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #15803d; background: #fff; border: 1px solid #bbf7d0; }
+    .btn-aprobar-fila:hover { background: #f0fdf4; border-color: #4ade80; color: #166534; }
+</style>
+
+<div class="container-fluid">
+    <div class="sync-header">
+        <div>
+            <h1>NP y Prendas de Recetas</h1>
+            <p>Compare la NP y las prendas de cada receta con el ERP y apruebe la actualización.</p>
+        </div>
+        <a href="@Url.Action("MenuProveedor", "Home")" class="btn-header-back"><i class="fas fa-arrow-left"></i> Regresar al Menú</a>
+    </div>
+
+    <div class="panel-filtros">
+        <div class="filtros-fila">
+            <div>
+                <label><i class="far fa-calendar-alt"></i> Registro desde</label>
+                <input type="date" id="txtInicio" class="form-control" value="@ViewBag.FechaInicio" />
+            </div>
+            <div>
+                <label><i class="far fa-calendar-check"></i> Registro hasta</label>
+                <input type="date" id="txtFin" class="form-control" value="@ViewBag.FechaFin" />
+            </div>
+            <div>
+                <button type="button" class="btn btn-primary" id="btnConsultar" style="height:36px; border-radius:8px; background: var(--hialpesa-blue); border-color: var(--hialpesa-blue);">
+                    <i class="fas fa-search"></i> Comparar con ERP
+                </button>
+            </div>
+        </div>
+        <small class="text-muted" style="display:block; margin-top:8px;">
+            <i class="fas fa-info-circle"></i> Se buscan NP vigentes del ERP con el mismo Estilo Propio y Combo de la receta. Puede agrupar varias NP (una principal y secundarias); las prendas propuestas son la suma de las prendas programadas del combo en las NP del grupo.
+        </small>
+    </div>
+
+    <div class="kpis">
+        <div class="kpi kpi-total activo" data-filtro="todas"><div class="kpi-num" id="kpiTotal">0</div><div class="kpi-txt">Recetas</div></div>
+        <div class="kpi kpi-dif" data-filtro="dif"><div class="kpi-num" id="kpiDif">0</div><div class="kpi-txt">Con diferencias</div></div>
+        <div class="kpi kpi-ok" data-filtro="ok"><div class="kpi-num" id="kpiOk">0</div><div class="kpi-txt">Coinciden</div></div>
+        <div class="kpi kpi-sin" data-filtro="sin"><div class="kpi-num" id="kpiSin">0</div><div class="kpi-txt">Sin NP en ERP</div></div>
+    </div>
+
+    <div class="barra-acciones">
+        <div class="buscador">
+            <i class="fas fa-search"></i>
+            <input type="text" id="txtBuscar" class="form-control" placeholder="Buscar por cliente, estilo, combo, item o NP..." />
+        </div>
+        <!-- Composición: cuántas NP candidatas tiene la receta en el ERP (se combina con el filtro de estado) -->
+        <div class="seg-composicion" role="group" aria-label="Filtrar por cantidad de NP">
+            <span class="seg-label">Composición:</span>
+            <button type="button" class="seg-btn activo" data-comp="todas">Todas <span class="seg-num" id="segTodas">0</span></button>
+            <button type="button" class="seg-btn" data-comp="una" title="Recetas con una sola NP candidata en el ERP"><i class="fas fa-circle"></i> 1 NP <span class="seg-num" id="segUna">0</span></button>
+            <button type="button" class="seg-btn" data-comp="varias" title="Recetas con varias NP candidatas (principal + secundarias)"><i class="fas fa-layer-group"></i> Varias NP <span class="seg-num" id="segVarias">0</span></button>
+        </div>
+        <button type="button" class="btn-aprobar-lote" id="btnAprobarLote" disabled>
+            <i class="fas fa-check-double"></i> Aprobar seleccionadas (<span id="lblSel">0</span>)
+        </button>
+    </div>
+    <div class="resumen-filtros" id="resumenFiltros" style="display:none;"></div>
+
+    <div class="tabla-wrap">
+        <table class="table table-bordered" id="tblSync">
+            <thead>
+                <tr class="grupo">
+                    <th rowspan="2" style="width:36px;"><input type="checkbox" id="chkTodos" title="Seleccionar todas las filas visibles con diferencias" /></th>
+                    <th rowspan="2">Receta</th>
+                    <th rowspan="2">Estilo<br />Cliente / Propio</th>
+                    <th rowspan="2">Combo / Item</th>
+                    <th colspan="2" class="g-actual">Actual en receta</th>
+                    <th colspan="2" class="g-erp">Propuesto por ERP</th>
+                    <th rowspan="2">Estado</th>
+                    <th rowspan="2">Acción</th>
+                </tr>
+                <tr>
+                    <th class="g-actual">NP</th>
+                    <th class="g-actual">Prendas</th>
+                    <th class="g-erp">NP</th>
+                    <th class="g-erp" title="Prendas programadas del combo en la NP (incluye % de sobreproducción)">Prendas<br /><small style="text-transform:none; font-weight:600;">(suma del grupo)</small></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td colspan="10" class="text-center text-muted" style="padding:30px;">Seleccione el rango de fechas y pulse <b>Comparar con ERP</b>.</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section scripts {
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="@Url.Content("~/Scripts/Liquidacion/GrupoNP.js")?v=@DateTime.Now.Ticks"></script>
+    <style>
+        /* Sub-fila "Ver grupo": una tarjeta por NP candidata */
+        .btn-ver-grupo { display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; padding: 1px 8px; border-radius: 10px;
+                         font-size: 11px; font-weight: 700; color: #002D72; background: #e8eef8; border: 1px solid #c7d4ea; cursor: pointer; }
+        .btn-ver-grupo:hover { background: #002D72; color: #fff; }
+        tr.fila-grupo > td { background: #f8fafc !important; padding: 12px 16px !important; }
+        .grupo-titulo { font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 8px; }
+        .grupo-titulo small { font-weight: 500; color: #64748b; margin-left: 6px; }
+        .grupo-tarjetas { display: flex; flex-wrap: wrap; gap: 10px; }
+        .np-card { flex: 0 0 210px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; transition: all .15s; }
+        .np-card.incluida { border-color: #c7d4ea; box-shadow: 0 1px 4px rgba(0,45,114,.06); }
+        .np-card.principal { border: 2px solid #002D72; }
+        .np-card.bloqueada { background: #f1f5f9; opacity: .75; }
+        .np-card-top { display: flex; justify-content: space-between; align-items: center; }
+        .np-card-np { font-size: 15px; font-weight: 800; color: #0f172a; }
+        .np-card-tipo { font-size: 11px; color: #64748b; }
+        .np-card-prendas { font-size: 18px; font-weight: 800; color: #002D72; margin: 4px 0 2px; }
+        .np-card-prendas small { font-size: 11px; font-weight: 600; color: #64748b; }
+        .np-card-acciones { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; font-size: 12px; }
+        .np-card-acciones label { margin: 0; font-weight: 600; color: #334155; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+        .np-card-acciones .lbl-principal { color: #b45309; }
+        .np-card-aviso { display: block; margin-top: 4px; font-size: 11px; color: #b45309; }
+        .grupo-total { margin-top: 10px; font-size: 12px; color: #334155; }
+        .grupo-total b { color: #002D72; font-size: 14px; }
+    </style>
+    <script>
+        var recetas = [];          // datos del servidor
+        var filtroEstado = 'todas';
+        var filtroComposicion = 'todas';  // todas | una | varias (se combina con filtroEstado)
+        var abiertas = {};         // IdRecetas con la sub-fila "Ver grupo" desplegada
+
+        function esc(v) {
+            return $('<div>').text(v == null ? '' : String(v)).html();
+        }
+
+        function tipoVersion(v) { return GrupoNP.tipoVersion(v); }
+
+        function unir() {
+            return Array.prototype.filter.call(arguments, function (x) { return x !== '' && x != null; }).join(' · ');
+        }
+
+        function candidata(r, np) {
+            return r.Candidatas.filter(function (c) { return c.NP === np; })[0];
+        }
+
+        // Una NP con fórmula propia no puede ser secundaria (sí puede ser la principal)
+        function bloqueada(r, c) {
+            return !!c.FormulaPropia && c.NP !== r.principal;
+        }
+
+        function grupoPropuesto(r) {
+            return r.Candidatas.filter(function (c) { return r.incluidas[c.NP] || c.NP === r.principal; });
+        }
+
+        function prendasPropuestas(r) {
+            return grupoPropuesto(r).reduce(function (s, c) { return s + (c.PrendasCombo || 0); }, 0);
+        }
+
+        // Grupo guardado en la BD (EnGrupo); si no hay, se asume solo la NP actual de la receta
+        function grupoGuardado(r) {
+            var g = r.Candidatas.filter(function (c) { return c.EnGrupo; }).map(function (c) { return c.NP; });
+            return g.length ? g : [r.NP];
+        }
+
+        function calcularEstado(r) {
+            if (!r.Candidatas.length) return 'sin';
+            var propuesto = grupoPropuesto(r).map(function (c) { return c.NP; }).sort().join(',');
+            var guardado = grupoGuardado(r).slice().sort().join(',');
+            return (r.NP === r.principal && String(r.Prendas) === String(prendasPropuestas(r)) && propuesto === guardado) ? 'ok' : 'dif';
+        }
+
+        function prepararDatos(lista) {
+            recetas = lista.map(function (r) {
+                var guardadas = r.Candidatas.filter(function (c) { return c.EnGrupo; });
+                var principalGuardada = r.Candidatas.filter(function (c) { return c.EsPrincipalGrupo; })[0];
+                var actual = candidata(r, r.NP);
+                // Principal: la del grupo guardado; si no, la NP actual si es candidata; si no, la de más prendas (orden del SP)
+                r.principal = principalGuardada ? principalGuardada.NP : (actual ? actual.NP : (r.Candidatas[0] ? r.Candidatas[0].NP : null));
+                r.incluidas = {};
+                r.Candidatas.forEach(function (c) {
+                    // Grupo guardado si existe; si no, todas las candidatas que pueden ser secundarias
+                    r.incluidas[c.NP] = guardadas.length ? !!c.EnGrupo : !bloqueada(r, c);
+                });
+                r.seleccionada = false;
+                return r;
+            });
+        }
+
+        function filaHtml(r) {
+            var estado = calcularEstado(r);
+            var esMuestra = !/^[A-Z]?\d{4,5}$/i.test((r.NP || '').trim());
+            var p = candidata(r, r.principal);
+            var grupo = grupoPropuesto(r);
+            var npErp, prendasErp;
+
+            if (!p) {
+                npErp = '<span class="text-muted">—</span>';
+                prendasErp = '<span class="text-muted">—</span>';
+            } else {
+                if (r.Candidatas.length === 1) {
+                    npErp = '<span class="valor-np' + (r.NP !== p.NP ? ' cambio' : '') + '">' + esc(p.NP) + '</span>' +
+                            '<span class="dato-sec">' + esc(unir(tipoVersion(p.Version), 'creada ' + p.FechaNP)) + '</span>';
+                } else {
+                    npErp = '<select class="form-control sel-np" data-id="' + r.IdRecetas + '" title="NP principal del grupo">' +
+                        r.Candidatas.map(function (k) {
+                            return '<option value="' + esc(k.NP) + '"' + (k.NP === p.NP ? ' selected' : '') + '>' +
+                                esc(unir(k.NP, tipoVersion(k.Version), k.PrendasCombo + ' prendas', k.FechaNP)) + (k.TieneItem ? '' : ' (sin item)') + '</option>';
+                        }).join('') + '</select>' +
+                        '<button type="button" class="btn-ver-grupo" data-id="' + r.IdRecetas + '">' +
+                        '<i class="fas fa-layer-group"></i> ' + (grupo.length > 1 ? 'Principal + ' + (grupo.length - 1) + ' NP' : 'Solo principal') +
+                        ' <i class="fas fa-chevron-' + (abiertas[r.IdRecetas] ? 'up' : 'down') + '"></i></button>';
+                }
+                if (!p.TieneItem) npErp += '<span class="aviso-item"><i class="fas fa-exclamation-triangle"></i> El item ' + esc(r.Item) + ' no figura en esta NP</span>';
+
+                var total = prendasPropuestas(r);
+                prendasErp = '<span class="valor-np' + (String(r.Prendas) !== String(total) ? ' cambio' : '') + '">' + total.toLocaleString('es-PE') + '</span>' +
+                    '<span class="dato-sec">' + (grupo.length > 1 ? 'Suma de ' + grupo.length + ' NP' : 'Req. cliente NP: ' + p.PrendasTotalNP) + '</span>';
+            }
+
+            var badge = estado === 'ok' ? '<span class="badge-est est-ok"><i class="fas fa-check"></i> Coincide</span>'
+                : estado === 'dif' ? '<span class="badge-est est-dif"><i class="fas fa-exchange-alt"></i> Diferente</span>'
+                : '<span class="badge-est est-sin">Sin NP en ERP</span>';
+
+            var accion = estado === 'dif'
+                ? '<button type="button" class="btn-aprobar-fila" data-id="' + r.IdRecetas + '"><i class="fas fa-check"></i> Aprobar</button>'
+                : '';
+            var check = estado === 'dif'
+                ? '<input type="checkbox" class="chk-fila" data-id="' + r.IdRecetas + '"' + (r.seleccionada ? ' checked' : '') + ' />'
+                : '';
+
+            var html = '<tr data-id="' + r.IdRecetas + '" data-estado="' + estado + '"' + (composicion(r) === 'varias' ? ' class="multi-np"' : '') + '>' +
+                '<td class="text-center">' + check + '</td>' +
+                '<td><span class="dato-principal">' + esc(r.Cliente) + '</span><span class="dato-sec">#' + r.IdRecetas + ' · ' + esc(r.FechaRegistro) + (r.Cerrada ? ' <i class="fas fa-lock tag-cerrada" title="Receta cerrada"></i>' : '') + '</span></td>' +
+                '<td class="text-center">' + esc(r.Estilo) + '<span class="dato-sec">' + esc(r.EstiloPropio) + '</span></td>' +
+                '<td class="text-center">' + esc(r.Combo) + '<span class="dato-sec">' + esc(r.Item) + '</span></td>' +
+                '<td class="text-center col-actual"><span class="valor-np">' + esc(r.NP || '—') + '</span>' + (esMuestra ? '<span class="tag-mv">MUESTRA</span>' : '') +
+                    GrupoNP.pillHtml(grupoGuardadoBE(r)) + '</td>' +
+                '<td class="text-center col-actual"><span class="valor-np">' + esc(r.Prendas || '—') + '</span></td>' +
+                '<td class="text-center col-erp">' + npErp + '</td>' +
+                '<td class="text-center col-erp">' + prendasErp + '</td>' +
+                '<td class="text-center">' + badge + '</td>' +
+                '<td class="text-center">' + accion + '</td>' +
+                '</tr>';
+
+            if (abiertas[r.IdRecetas] && r.Candidatas.length > 1) html += filaGrupoHtml(r);
+            return html;
+        }
+
+        // Grupo guardado en formato del componente GrupoNP (para la píldora de la columna "Actual")
+        function grupoGuardadoBE(r) {
+            return r.Candidatas.filter(function (c) { return c.EnGrupo; }).map(function (c) {
+                return { NP: c.NP, EsPrincipal: c.EsPrincipalGrupo, Version: c.Version, Prendas: c.PrendasCombo };
+            });
+        }
+
+        // Sub-fila con una tarjeta por NP: radio "Principal" y check "Incluir"
+        function filaGrupoHtml(r) {
+            var tarjetas = r.Candidatas.map(function (c) {
+                var esPrincipal = c.NP === r.principal;
+                var bloq = bloqueada(r, c);
+                var incl = esPrincipal || (r.incluidas[c.NP] && !bloq);
+                return '<div class="np-card' + (incl ? ' incluida' : '') + (esPrincipal ? ' principal' : '') + (bloq ? ' bloqueada' : '') + '">' +
+                    '<div class="np-card-top"><span class="np-card-np">' + esc(c.NP) + '</span><span class="np-card-tipo">' + esc(tipoVersion(c.Version)) + '</span></div>' +
+                    '<div class="np-card-prendas">' + (c.PrendasCombo || 0).toLocaleString('es-PE') + ' <small>prendas · ' + esc(c.FechaNP) + '</small></div>' +
+                    (c.TieneItem ? '' : '<span class="np-card-aviso"><i class="fas fa-exclamation-triangle"></i> Sin el item ' + esc(r.Item) + '</span>') +
+                    (bloq ? '<span class="np-card-aviso"><i class="fas fa-lock"></i> Tiene fórmula propia (#' + c.FormulaPropia + ')</span>' : '') +
+                    '<div class="np-card-acciones">' +
+                        '<label class="' + (esPrincipal ? 'lbl-principal' : '') + '"><input type="radio" name="principal-' + r.IdRecetas + '" class="rad-principal" data-id="' + r.IdRecetas + '" value="' + esc(c.NP) + '"' + (esPrincipal ? ' checked' : '') + ' /> ' +
+                            (esPrincipal ? '<i class="fas fa-star"></i> Principal' : 'Principal') + '</label>' +
+                        '<label><input type="checkbox" class="chk-incluir" data-id="' + r.IdRecetas + '" value="' + esc(c.NP) + '"' + (incl ? ' checked' : '') + ((esPrincipal || bloq) ? ' disabled' : '') + ' /> Incluir</label>' +
+                    '</div></div>';
+            }).join('');
+
+            var grupo = grupoPropuesto(r);
+            return '<tr class="fila-grupo" data-grupo-de="' + r.IdRecetas + '"><td></td><td colspan="9">' +
+                '<div class="grupo-titulo">Grupo de NP de la receta<small>La principal es la NP de la fórmula; las incluidas suman prendas y sus recepciones van a la misma liquidación.</small></div>' +
+                '<div class="grupo-tarjetas">' + tarjetas + '</div>' +
+                '<div class="grupo-total">Total del grupo: <b>' + prendasPropuestas(r).toLocaleString('es-PE') + '</b> prendas en ' + grupo.length + ' NP</div>' +
+                '</td></tr>';
+        }
+
+        function textoBusqueda(r) {
+            return [r.Cliente, r.Estilo, r.EstiloPropio, r.Combo, r.Item, r.NP, r.IdRecetas]
+                .concat(r.Candidatas.map(function (c) { return c.NP; })).join(' ').toLowerCase();
+        }
+
+        // Composición según las NP candidatas del ERP (estable: no cambia al marcar/desmarcar en "Ver grupo")
+        function composicion(r) {
+            var n = r.Candidatas.length;
+            return n === 0 ? 'sin' : (n === 1 ? 'una' : 'varias');
+        }
+
+        var nombresEstado = { dif: 'Con diferencias', ok: 'Coinciden', sin: 'Sin NP en ERP' };
+        var nombresComposicion = { una: '1 NP', varias: 'Varias NP' };
+
+        function render() {
+            var texto = ($('#txtBuscar').val() || '').toLowerCase().trim();
+            var cont = { todas: recetas.length, dif: 0, ok: 0, sin: 0 };
+            recetas.forEach(function (r) { cont[calcularEstado(r)]++; });
+            $('#kpiTotal').text(cont.todas); $('#kpiDif').text(cont.dif); $('#kpiOk').text(cont.ok); $('#kpiSin').text(cont.sin);
+
+            // Contadores del segmentado: según la tarjeta de estado activa y la búsqueda
+            var base = recetas.filter(function (r) {
+                return (filtroEstado === 'todas' || calcularEstado(r) === filtroEstado) &&
+                       (!texto || textoBusqueda(r).indexOf(texto) > -1);
+            });
+            $('#segTodas').text(base.length);
+            $('#segUna').text(base.filter(function (r) { return composicion(r) === 'una'; }).length);
+            $('#segVarias').text(base.filter(function (r) { return composicion(r) === 'varias'; }).length);
+
+            var visibles = base.filter(function (r) {
+                return filtroComposicion === 'todas' || composicion(r) === filtroComposicion;
+            });
+
+            // Resumen de filtros activos
+            var etiquetas = [];
+            if (filtroEstado !== 'todas') etiquetas.push(nombresEstado[filtroEstado]);
+            if (filtroComposicion !== 'todas') etiquetas.push(nombresComposicion[filtroComposicion]);
+            if (texto) etiquetas.push('"' + texto + '"');
+            if (etiquetas.length) {
+                $('#resumenFiltros').html('Mostrando <b>' + visibles.length + '</b> de ' + recetas.length +
+                    etiquetas.map(function (t) { return '<span class="tag-filtro">' + esc(t) + '</span>'; }).join('') +
+                    '<a id="lnkLimpiarFiltros"><i class="fas fa-times"></i> Limpiar filtros</a>').show();
+            } else {
+                $('#resumenFiltros').hide();
+            }
+
+            $('.gnp-pill').popover('destroy');
+            var $tb = $('#tblSync tbody').empty();
+            if (!visibles.length) {
+                $tb.append('<tr><td colspan="10" class="text-center text-muted" style="padding:30px;">No hay recetas para los filtros seleccionados.</td></tr>');
+            } else {
+                $tb.append(visibles.map(filaHtml).join(''));
+            }
+            GrupoNP.init('#tblSync');
+            actualizarSeleccion();
+        }
+
+        function actualizarSeleccion() {
+            var n = recetas.filter(function (r) { return r.seleccionada && calcularEstado(r) === 'dif'; }).length;
+            $('#lblSel').text(n);
+            $('#btnAprobarLote').prop('disabled', n === 0);
+            var $chks = $('.chk-fila');
+            $('#chkTodos').prop('checked', $chks.length > 0 && $chks.filter(':checked').length === $chks.length);
+        }
+
+        function buscarReceta(id) {
+            return recetas.filter(function (r) { return r.IdRecetas === id; })[0];
+        }
+
+        function consultar() {
+            $('#tblSync tbody').html('<tr><td colspan="10" class="text-center" style="padding:30px;"><i class="fas fa-spinner fa-spin"></i> Consultando el ERP...</td></tr>');
+            $.get('@Url.Action("ListarCandidatasNPRecetas", "Home")', { start: $('#txtInicio').val(), end: $('#txtFin').val() }, function (res) {
+                if (!res.success) {
+                    $('#tblSync tbody').html('<tr><td colspan="10" class="text-center text-danger" style="padding:30px;">' + esc(res.message || 'Error al consultar') + '</td></tr>');
+                    return;
+                }
+                abiertas = {};
+                prepararDatos(res.data || []);
+                render();
+            }).fail(function (xhr) {
+                console.error('ListarCandidatasNPRecetas', xhr.status, xhr.responseText);
+                $('#tblSync tbody').html('<tr><td colspan="10" class="text-center text-danger" style="padding:30px;">Error de conexión (HTTP ' + xhr.status + ').</td></tr>');
+            });
+        }
+
+        function aprobar(lista) {
+            var filas = lista.map(function (r) {
+                var grupo = grupoPropuesto(r);
+                var sec = grupo.filter(function (c) { return c.NP !== r.principal; }).map(function (c) { return c.NP; });
+                return '<tr><td style="text-align:left;">' + esc(r.Cliente) + ' · ' + esc(r.Combo) + '</td>' +
+                    '<td>' + esc(r.NP) + ' → <b>' + esc(r.principal) + '</b>' + (sec.length ? '<br><small style="color:#64748b;">+ ' + esc(sec.join(', ')) + '</small>' : '') + '</td>' +
+                    '<td>' + esc(r.Prendas) + ' → <b>' + prendasPropuestas(r).toLocaleString('es-PE') + '</b></td></tr>';
+            }).join('');
+
+            Swal.fire({
+                title: lista.length === 1 ? '¿Aprobar el cambio?' : '¿Aprobar ' + lista.length + ' cambios?',
+                html: '<div style="max-height:300px; overflow:auto;"><table class="table table-condensed" style="font-size:12px;">' +
+                      '<thead><tr><th>Receta</th><th>NP (principal + grupo)</th><th>Prendas</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+                      '<small style="color:#64748b;">Se guarda el grupo de NP; las prendas son la suma del grupo. Colores e insumos no cambian. ' +
+                      'Las fórmulas ya creadas se actualizan con el botón "Sincronizar grupo" en Editar fórmula.</small>',
+                icon: 'question',
+                width: 720,
+                showCancelButton: true,
+                confirmButtonColor: '#16a34a',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, aprobar',
+                cancelButtonText: 'Cancelar'
+            }).then(function (result) {
+                if (!result.isConfirmed) return;
+                Swal.fire({ title: 'Actualizando...', allowOutsideClick: false, didOpen: function () { Swal.showLoading(); } });
+
+                var items = lista.map(function (r) {
+                    return {
+                        IdRecetas: r.IdRecetas,
+                        NP: r.principal,
+                        Secundarias: grupoPropuesto(r).filter(function (c) { return c.NP !== r.principal; }).map(function (c) { return c.NP; })
+                    };
+                });
+                $.ajax({
+                    url: '@Url.Action("AprobarNPRecetas", "Home")',
+                    type: 'POST',
+                    contentType: 'application/json; charset=utf-8',
+                    data: JSON.stringify({ items: items }),
+                    success: function (res) {
+                        var errores = [];
+                        (res.resultados || []).forEach(function (x) {
+                            var r = buscarReceta(x.idRecetas);
+                            if (!r) return;
+                            if (x.exito) {
+                                var enGrupo = [x.np].concat(x.secundarias || []);
+                                r.NP = x.np;
+                                r.Prendas = x.prendas;
+                                r.seleccionada = false;
+                                r.Candidatas.forEach(function (c) {
+                                    c.EnGrupo = enGrupo.indexOf(c.NP) > -1;
+                                    c.EsPrincipalGrupo = c.NP === x.np;
+                                });
+                            } else {
+                                errores.push('#' + x.idRecetas + ': ' + x.mensaje);
+                            }
+                        });
+                        render();
+                        Swal.fire({
+                            title: errores.length ? 'Proceso con observaciones' : 'Recetas actualizadas',
+                            html: esc(res.message) + (errores.length ? '<br><br><div style="text-align:left; font-size:12px; color:#b91c1c;">' + errores.map(esc).join('<br>') + '</div>' : ''),
+                            icon: errores.length ? 'warning' : 'success',
+                            confirmButtonColor: '#002D72'
+                        });
+                    },
+                    error: function (xhr) {
+                        Swal.fire('Error', 'No se pudo conectar con el servidor (HTTP ' + xhr.status + ').', 'error');
+                    }
+                });
+            });
+        }
+
+        $(function () {
+            $('#btnConsultar').on('click', consultar);
+            $('#txtBuscar').on('input', render);
+
+            $('.kpi').on('click', function () {
+                $('.kpi').removeClass('activo');
+                $(this).addClass('activo');
+                filtroEstado = $(this).data('filtro');
+                render();
+            });
+
+            $('.seg-btn').on('click', function () {
+                $('.seg-btn').removeClass('activo');
+                $(this).addClass('activo');
+                filtroComposicion = $(this).data('comp');
+                render();
+            });
+
+            $('#resumenFiltros').on('click', '#lnkLimpiarFiltros', function () {
+                filtroEstado = 'todas';
+                filtroComposicion = 'todas';
+                $('#txtBuscar').val('');
+                $('.kpi').removeClass('activo').filter('[data-filtro="todas"]').addClass('activo');
+                $('.seg-btn').removeClass('activo').filter('[data-comp="todas"]').addClass('activo');
+                render();
+            });
+
+            // Cambio de principal desde el desplegable o desde la tarjeta
+            function cambiarPrincipal(id, np) {
+                var r = buscarReceta(id);
+                r.principal = np;
+                r.incluidas[np] = true;
+                render();
+            }
+            $('#tblSync').on('change', '.sel-np', function () { cambiarPrincipal(parseInt($(this).data('id'), 10), $(this).val()); });
+            $('#tblSync').on('change', '.rad-principal', function () { cambiarPrincipal(parseInt($(this).data('id'), 10), $(this).val()); });
+
+            $('#tblSync').on('change', '.chk-incluir', function () {
+                var r = buscarReceta(parseInt($(this).data('id'), 10));
+                r.incluidas[$(this).val()] = this.checked;
+                render();
+            });
+
+            $('#tblSync').on('click', '.btn-ver-grupo', function () {
+                var id = parseInt($(this).data('id'), 10);
+                abiertas[id] = !abiertas[id];
+                render();
+            });
+
+            $('#tblSync').on('change', '.chk-fila', function () {
+                buscarReceta(parseInt($(this).data('id'), 10)).seleccionada = this.checked;
+                actualizarSeleccion();
+            });
+
+            $('#chkTodos').on('change', function () {
+                var marcar = this.checked;
+                $('.chk-fila').each(function () {
+                    this.checked = marcar;
+                    buscarReceta(parseInt($(this).data('id'), 10)).seleccionada = marcar;
+                });
+                actualizarSeleccion();
+            });
+
+            $('#tblSync').on('click', '.btn-aprobar-fila', function () {
+                aprobar([buscarReceta(parseInt($(this).data('id'), 10))]);
+            });
+
+            $('#btnAprobarLote').on('click', function () {
+                aprobar(recetas.filter(function (r) { return r.seleccionada && calcularEstado(r) === 'dif'; }));
+            });
+
+            consultar();
+        });
+    </script>
+}

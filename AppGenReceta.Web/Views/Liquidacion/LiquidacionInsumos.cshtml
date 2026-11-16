@@ -192,6 +192,35 @@
         font-size: 14px;
         margin-bottom: 2px;
     }
+    /* NP + píldora de grupo: el texto se recorta y la píldora "+N NP" siempre queda visible */
+    .np-code-row {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+    }
+    .np-code-row .np-code {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .np-code-row .gnp-pill {
+        flex: 0 0 auto;
+        margin-bottom: 2px;
+    }
+    .gnp-opcion-sec {
+        font-size: 11px;
+        color: #64748b;
+        margin-top: 1px;
+    }
+    .select2-results__option--highlighted .gnp-opcion-sec {
+        color: #e2e8f0;
+    }
+    .np-item.active .gnp-pill {
+        background: rgba(255, 255, 255, 0.18);
+        border-color: rgba(255, 255, 255, 0.35);
+        color: #fff;
+    }
     .np-sub {
         font-size: 11px;
         color: #64748b;
@@ -579,6 +608,26 @@
         70% { box-shadow: 0 0 0 10px rgba(0, 45, 114, 0); }
         100% { box-shadow: 0 0 0 0 rgba(0, 45, 114, 0); }
     }
+
+    /* Acción secundaria destructiva: contorno discreto, no compite con la acción principal */
+    .btn-retirar-op {
+        margin-left: 8px;
+        background: #fff;
+        color: #b91c1c;
+        border: 1px solid #fecaca;
+        font-weight: 600;
+    }
+    .btn-retirar-op:hover, .btn-retirar-op:focus {
+        background: #fef2f2;
+        color: #991b1b;
+        border-color: #f87171;
+    }
+    .btn-retirar-op.is-bloqueado {
+        color: #94a3b8;
+        border-color: #e2e8f0;
+        background: #f8fafc;
+        cursor: help;
+    }
 </style>
 
 <div class="container-fluid py-4">
@@ -699,6 +748,11 @@
                         </div>
                         <div id="btnAccionFaseContainer" style="display: flex; gap: 10px; align-items: center;">
                             <!-- Botones inyectados dinámicamente según la fase -->
+                        </div>
+                        <!-- Grupo de NP: solo visible si la liquidación abarca varias NP -->
+                        <div id="filaGrupoNP" style="display: none; flex-basis: 100%; padding-top: 10px; border-top: 1px dashed #e2e8f0;">
+                            <strong style="margin-right: 8px;"><i class="fas fa-layer-group" style="color: var(--hialpesa-blue);"></i> NP del grupo:</strong>
+                            <span id="lblDetailGrupoNP"></span>
                         </div>
                     </div>
 
@@ -859,7 +913,7 @@
                     <div class="form-group" style="margin-bottom: 0;">
                         <label style="font-size: 11px; color: #4b5563; margin-bottom: 8px; font-weight: 600;"><i class="fas fa-weight" style="color: var(--hialpesa-dark);"></i> CANTIDAD A CONSUMIR (EN GRAMOS)</label>
                         <div class="input-group" style="width: 100%; max-width: 300px;">
-                            <input type="number" class="form-control text-end conversion-gramos" data-target="lblEqConsumo" data-tipo="salida" id="txtConsumoCantidad" placeholder="Ej: 500" step="1" min="0" oninput="if(this.value < 0) this.value = 0;" style="font-size: 16px; font-weight: bold; color: #374151; z-index: 0; border-color: #cbd5e1;" />
+                            <input type="text" inputmode="decimal" autocomplete="off" class="form-control text-end conversion-gramos" data-target="lblEqConsumo" data-tipo="salida" id="txtConsumoCantidad" placeholder="Ej: 500 o 200+522+478" title="Puede escribir sumas y restas (ej. 200+522+478). Enter muestra el resultado." style="font-size: 16px; font-weight: bold; color: #374151; z-index: 0; border-color: #cbd5e1;" />
                             <span class="input-group-addon" style="font-weight: bold; background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;">g</span>
                         </div>
                         <small id="lblEqConsumo" style="display: block; margin-top: 8px; font-weight: 600; font-size: 12px;"></small>
@@ -919,7 +973,7 @@
                         <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 15px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); height: 115px;">
                             <label style="font-size: 11px; color: #4b5563; margin-bottom: 8px; font-weight: 600;"><i class="fas fa-weight" style="color: #d97706;"></i> CANTIDAD DE MERMA (EN GRAMOS)</label>
                             <div class="input-group" style="width: 100%;">
-                                <input type="number" class="form-control text-end conversion-gramos" data-target="lblEqMerma" data-tipo="salida" id="txtMermaColorCantidad" placeholder="Ej: 500" step="1" min="0" oninput="if(this.value < 0) this.value = 0;" style="font-weight: bold; z-index: 0; border-color: #cbd5e1; font-size: 16px; color: #374151;" />
+                                <input type="text" inputmode="decimal" autocomplete="off" class="form-control text-end conversion-gramos" data-target="lblEqMerma" data-tipo="salida" id="txtMermaColorCantidad" placeholder="Ej: 500 o 200+522+478" title="Puede escribir sumas y restas (ej. 200+522+478). Enter muestra el resultado." style="font-weight: bold; z-index: 0; border-color: #cbd5e1; font-size: 16px; color: #374151;" />
                                 <span class="input-group-addon" style="font-weight: bold; background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;">g</span>
                             </div>
                             <small id="lblEqMerma" style="display: block; margin-top: 8px; font-weight: 600; font-size: 12px;"></small>
@@ -1033,7 +1087,7 @@
                         <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 15px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); height: 115px;">
                             <label style="font-size: 11px; color: #4b5563; margin-bottom: 8px; font-weight: 600;"><i class="fas fa-weight" style="color: #0d9488;"></i> CANTIDAD A AJUSTAR</label>
                             <div class="input-group" style="width: 100%;">
-                                <input type="number" class="form-control text-end conversion-gramos" data-target="lblEqAjuste" data-tipo="neutro" id="txtAjusteCantidad" placeholder="Ej: 500" step="1" min="0" oninput="if(this.value < 0) this.value = 0;" style="font-size: 16px; font-weight: bold; color: #374151; z-index: 0; border-color: #cbd5e1;" />
+                                <input type="text" inputmode="decimal" autocomplete="off" class="form-control text-end conversion-gramos" data-target="lblEqAjuste" data-tipo="neutro" id="txtAjusteCantidad" placeholder="Ej: 500 o 200+522+478" title="Puede escribir sumas y restas (ej. 200+522+478). Enter muestra el resultado." style="font-size: 16px; font-weight: bold; color: #374151; z-index: 0; border-color: #cbd5e1;" />
                                 <span class="input-group-addon" style="font-weight: bold; background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;">g</span>
                             </div>
                             <small id="lblEqAjuste" style="display: block; margin-top: 8px; font-weight: 600; font-size: 12px;"></small>
@@ -1157,7 +1211,7 @@
                         <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 15px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); height: 115px;">
                             <label style="font-size: 11px; color: #64748b; margin-bottom: 8px; font-weight: 600;"><i class="fas fa-weight"></i> CANTIDAD ADICIONAL (G)</label>
                             <div class="input-group" style="width: 100%;">
-                                <input type="number" class="form-control text-end conversion-gramos" data-target="lblEqIngreso" data-tipo="ingreso" id="txtIngresoCantidad" placeholder="Ej: 500" step="1" min="0" oninput="if(this.value < 0) this.value = 0;" style="font-size: 16px; font-weight: bold; color: #10b981; z-index: 0; border-color: #cbd5e1;" />
+                                <input type="text" inputmode="decimal" autocomplete="off" class="form-control text-end conversion-gramos" data-target="lblEqIngreso" data-tipo="ingreso" id="txtIngresoCantidad" placeholder="Ej: 500 o 200+522+478" title="Puede escribir sumas y restas (ej. 200+522+478). Enter muestra el resultado." style="font-size: 16px; font-weight: bold; color: #10b981; z-index: 0; border-color: #cbd5e1;" />
                                 <span class="input-group-addon" style="font-weight: bold; background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;">g</span>
                             </div>
                             <small id="lblEqIngreso" style="display: block; margin-top: 8px; font-weight: 600; font-size: 12px;"></small>
@@ -1244,7 +1298,7 @@
                     <div class="form-group" style="margin-bottom: 0;">
                         <label style="font-size: 11px; color: #4b5563; margin-bottom: 8px; font-weight: 600;"><i class="fas fa-weight" style="color: #8b5cf6;"></i> CANTIDAD A RETORNAR (EN GRAMOS)</label>
                         <div class="input-group" style="width: 100%; max-width: 300px;">
-                            <input type="number" class="form-control text-end conversion-gramos" data-target="lblEqDevolucion" data-tipo="salida" id="txtDevolucionCantidad" placeholder="Ej: 500" step="1" min="0" oninput="if(this.value < 0) this.value = 0;" style="font-size: 16px; font-weight: bold; color: #374151; z-index: 0; border-color: #cbd5e1;" />
+                            <input type="text" inputmode="decimal" autocomplete="off" class="form-control text-end conversion-gramos" data-target="lblEqDevolucion" data-tipo="salida" id="txtDevolucionCantidad" placeholder="Ej: 500 o 200+522+478" title="Puede escribir sumas y restas (ej. 200+522+478). Enter muestra el resultado." style="font-size: 16px; font-weight: bold; color: #374151; z-index: 0; border-color: #cbd5e1;" />
                             <span class="input-group-addon" style="font-weight: bold; background-color: #f3f4f6; color: #4b5563; border-color: #cbd5e1;">g</span>
                         </div>
                         <small id="lblEqDevolucion" style="display: block; margin-top: 8px; text-align: left; font-weight: 600; font-size: 12px;"></small>
@@ -1356,6 +1410,8 @@
 
 @section Scripts {
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="@Url.Content("~/Scripts/Liquidacion/GrupoNP.js")?v=@DateTime.Now.Ticks"></script>
+<script src="@Url.Content("~/Scripts/Liquidacion/CantidadCalculable.js")?v=@DateTime.Now.Ticks"></script>
 
 <!-- MODAL HABILITAR NP (RECEPCIÓN EN BLANCO) -->
 <div class="modal fade modal-custom" id="habilitarNPModal" tabindex="-1" role="dialog">
@@ -1394,19 +1450,56 @@
             $ddl.empty().append('<option value="">Seleccione una NP...</option>');
             
             if(res && res.length > 0) {
+                // Dos grupos: NP-Item sin recepción (se crea recepción en blanco) y combos retirados (se reactivan)
+                var $grpHabilitar = $('<optgroup label="Sin habilitar (crea recepción en blanco)"></optgroup>');
+                var $grpReactivar = $('<optgroup label="Retiradas de Operaciones (reactivar)"></optgroup>');
                 res.forEach(function(item) {
                     var displayNp = item.Item && item.Item !== '0000' && item.Item.length > 0 && item.NP.indexOf(item.Item) === -1 ? item.NP + '-' + item.Item : item.NP;
-                    $ddl.append('<option value="' + displayNp + '">' + displayNp + ' - ' + (item.Cliente || 'SIN CLIENTE') + ' (' + (item.Estilo || 'SIN ESTILO') + ')</option>');
+                    var combo = item.Combo ? ' · ' + item.Combo.split(',').join(', ') : '';
+                    var texto = displayNp + combo + ' — ' + (item.Cliente || 'SIN CLIENTE') + ' (' + (item.Estilo || 'SIN ESTILO') + ')';
+                    var $opt = $('<option></option>').text(texto)
+                        .attr('value', item.Tipo === 'REACTIVAR' ? 'R' + item.IdFormula : displayNp)
+                        .attr('data-np', displayNp)
+                        .attr('data-tipo', item.Tipo || 'HABILITAR')
+                        .attr('data-idformula', item.IdFormula || '')
+                        .attr('data-secundarias', (item.NPsSecundarias || '').split(',').filter(Boolean).join(', '));
+                    (item.Tipo === 'REACTIVAR' ? $grpReactivar : $grpHabilitar).append($opt);
                 });
+                if ($grpHabilitar.children().length) $ddl.append($grpHabilitar);
+                if ($grpReactivar.children().length) $ddl.append($grpReactivar);
             } else {
                 $ddl.append('<option value="" disabled>No hay NPs pendientes de habilitar</option>');
             }
-            
+
+            // Una opción por grupo: la NP principal y, en una segunda línea gris, sus NP secundarias
+            var opcionHabilitar = function (data) {
+                if (!data.element || !data.id) return data.text;
+                var sec = $(data.element).attr('data-secundarias');
+                if (!sec) return data.text;
+                return $('<div></div>').text(data.text)
+                    .append($('<div class="gnp-opcion-sec"></div>').text('+ ' + sec));
+            };
+            // La búsqueda también encuentra el grupo por una NP secundaria
+            var coincide = function (term, data) {
+                var texto = (data.text + ' ' + ($(data.element).attr('data-secundarias') || '')).toUpperCase();
+                return texto.indexOf(term.toUpperCase()) > -1;
+            };
+
             // Inicializar Select2
             $ddl.select2({
                 dropdownParent: $('#habilitarNPModal'),
                 placeholder: 'Seleccione o busque una NP',
-                allowClear: true
+                allowClear: true,
+                templateResult: opcionHabilitar,
+                matcher: function (params, data) {
+                    if ($.trim(params.term) === '') return data;
+                    if (data.children && data.children.length) {
+                        var grupo = $.extend(true, {}, data);
+                        grupo.children = data.children.filter(function (c) { return coincide(params.term, c); });
+                        return grupo.children.length ? grupo : null;
+                    }
+                    return coincide(params.term, data) ? data : null;
+                }
             });
             
             $("#habilitarNPModal").modal("show");
@@ -1416,27 +1509,31 @@
     }
 
     function habilitarNP() {
-        var np = $("#ddlNPHabilitar").val();
-        if(!np) {
+        var $opt = $("#ddlNPHabilitar option:selected");
+        if(!$("#ddlNPHabilitar").val()) {
             Swal.fire('Atención', 'Debe seleccionar una NP.', 'warning');
             return;
         }
+        var np = $opt.data('np');
+        var tipo = $opt.data('tipo');
+        var idFormula = $opt.data('idformula');
+        var reactivar = tipo === 'REACTIVAR';
 
         Swal.fire({
-            title: 'Habilitando...',
-            text: 'Registrando recepción en blanco',
+            title: reactivar ? 'Reactivando...' : 'Habilitando...',
+            text: reactivar ? 'Devolviendo la liquidación al Control Operativo' : 'Registrando recepción en blanco',
             allowOutsideClick: false,
             didOpen: () => { Swal.showLoading(); }
         });
 
-        $.post('@Url.Action("HabilitarNP", "Liquidacion")', { np: np }, function(res) {
+        $.post('@Url.Action("HabilitarNP", "Liquidacion")', { np: np, tipo: tipo, idFormula: idFormula || null }, function(res) {
             if(res.success) {
                 $("#habilitarNPModal").modal("hide");
                 Swal.fire('¡Éxito!', res.message, 'success').then(() => {
                     cargarDataInicial();
                 });
             } else {
-                Swal.fire('Error', res.message, 'error');
+                Swal.fire('Error', msgError(res), 'error');
             }
         }).fail(function() {
             Swal.fire('Error', 'Problema de red al intentar habilitar.', 'error');
@@ -1453,6 +1550,8 @@
     // Variables de control de estado del UI
     var selectedNP = "";
     var currentTab = "liquidaciones";
+    // Usuario habilitado en LIQ_UsuariosAutorizados (el servidor vuelve a validar al eliminar)
+    var puedeEliminar = @(ViewBag.PuedeEliminar == true ? "true" : "false");
 
     $(document).ready(function() {
         renderNPsPendientes();
@@ -1576,6 +1675,21 @@
                     Avanzar a En Proceso <i class="fas fa-arrow-right ml-1"></i>
                 </button>
             `);
+            if (puedeEliminar && tipoNP === 'activa') {
+                // Los consumos ya no bloquean (se anulan al retirar); ajustes, mermas y devoluciones sí
+                var conMovimientos = liquidacionTieneMovimientosNoConsumo(getLiq(selectedNP));
+                var titleEliminar = conMovimientos
+                    ? 'No se puede retirar: ya tiene ajustes, devoluciones o mermas registradas'
+                    : (liquidacionTieneMovimientos(getLiq(selectedNP))
+                        ? 'Retirar este combo del Control Operativo. Sus consumos se anularán y el stock volverá al NP-Item'
+                        : 'Retirar esta liquidación (solo este combo) del Control Operativo');
+                // Bloqueado: el botón se ve atenuado pero sigue clicable para explicar el motivo
+                $container.append(`
+                    <button class="btn btn-sm btn-retirar-op ${conMovimientos ? 'is-bloqueado' : ''}" onclick="eliminarLiquidacionCombo()" title="${titleEliminar}">
+                        <i class="fas fa-sign-out-alt"></i> Retirar de Operaciones
+                    </button>
+                `);
+            }
         } else if (estadoId === 2 && tipoNP !== 'terminada') {
             $container.append(`
                 <button class="btn btn-sm btn-warning" style="color: #fff; background-color: var(--hialpesa-accent); border-color: var(--hialpesa-accent);" onclick="solicitarLiquidacion()">
@@ -1591,11 +1705,131 @@
         } else if (estadoId === 5 || tipoNP === 'terminada') {
             // Generación de Siguiente Versión / Lote Parcial
             $container.append(`
-                <button type="button" class="btn btn-sm ms-3 btn-crear-version" style="background-color: #f8fafc; border: 1px solid #cbd5e1; color: #475569; font-weight: 600; transition: all 0.2s;" data-idnp="` + selectedNP + `" onmouseover="this.style.backgroundColor='#f1f5f9'; this.style.borderColor='#94a3b8';" onmouseout="this.style.backgroundColor='#f8fafc'; this.style.borderColor='#cbd5e1';">
+                <button type="button" class="btn btn-sm ms-3 btn-crear-version" style="background-color: #f8fafc; border: 1px solid #cbd5e1; color: #475569; font-weight: 600; transition: all 0.2s;" data-idnp="` + npDe(selectedNP) + `" onmouseover="this.style.backgroundColor='#f1f5f9'; this.style.borderColor='#94a3b8';" onmouseout="this.style.backgroundColor='#f8fafc'; this.style.borderColor='#cbd5e1';">
                     <i class="fas fa-code-branch me-1" style="color: #64748b;"></i> Dividir Lote / Crear Versión
                 </button>
             `);
         }
+    }
+
+    // Hay movimientos si algún insumo del combo tiene consumo, ajuste, merma o devolución
+    function liquidacionTieneMovimientos(liq) {
+        if (!liq || !liq.colores) return false;
+        return liq.colores.some(function(col) {
+            return (col.insumos || []).some(function(ins) {
+                return (ins.consumido || 0) !== 0 || (ins.ajuste || 0) !== 0 ||
+                       (ins.merma || 0) !== 0 || (ins.devuelto || 0) !== 0;
+            });
+        });
+    }
+
+    // Ajustes, mermas o devoluciones: siguen bloqueando el retiro (los consumos se anulan al retirar)
+    function liquidacionTieneMovimientosNoConsumo(liq) {
+        if (!liq || !liq.colores) return false;
+        return liq.colores.some(function(col) {
+            return (col.insumos || []).some(function(ins) {
+                return (ins.ajuste || 0) !== 0 || (ins.merma || 0) !== 0 || (ins.devuelto || 0) !== 0;
+            });
+        });
+    }
+
+    function escHtml(s) {
+        return $('<div>').text(s == null ? '' : String(s)).html();
+    }
+
+    function eliminarLiquidacionCombo() {
+        var liq = getLiq(selectedNP);
+        if (!liq) return;
+
+        if (liquidacionTieneMovimientosNoConsumo(liq)) {
+            Swal.fire({
+                title: 'No se puede retirar',
+                html: `<b>${etiquetaLiq(liq)}</b> ya tiene ajustes, devoluciones o mermas registradas.<br><br>` +
+                      `Solo se pueden retirar de Operaciones las liquidaciones en estado <b>Activa</b> que no tengan movimientos o que solo tengan consumos.`,
+                icon: 'info',
+                confirmButtonColor: '#002D72'
+            });
+            return;
+        }
+
+        var idFormula = fidDe(selectedNP);
+        Swal.fire({ title: 'Revisando movimientos...', didOpen: () => { Swal.showLoading(); } });
+        $.post('@Url.Action("PrevisualizarRetiroFormula", "Liquidacion")', { id: idFormula }, function (pre) {
+            if (!pre || !pre.success) {
+                Swal.fire('No se pudo retirar', msgError(pre), 'error');
+                return;
+            }
+            if (pre.bloqueo) {
+                Swal.fire({ title: 'No se puede retirar', html: `<b>${etiquetaLiq(liq)}</b><br><br>` + escHtml(pre.bloqueo), icon: 'info', confirmButtonColor: '#002D72' });
+                return;
+            }
+            confirmarRetiroCombo(liq, idFormula, pre);
+        }).fail(function() { Swal.fire('Error', 'Fallo en la conexión.', 'error'); });
+    }
+
+    function confirmarRetiroCombo(liq, idFormula, pre) {
+        var consumos = pre.consumos || [];
+        var html = 'Dejará de mostrarse en el Control Operativo. La fórmula se conserva y luego podrá eliminarla desde <b>Fórmulas de Producción</b>.<br>' +
+                   '<small style="color:#64748b;">Solo afecta a este combo; los demás combos del NP-Item no cambian.</small>';
+
+        if ((pre.npsGrupo || []).length > 1) {
+            html += '<div style="margin-top:10px; padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; text-align:left; font-size:13px;">' +
+                    '<i class="fas fa-layer-group"></i> Esta liquidación agrupa las NP <b>' + pre.npsGrupo.map(escHtml).join(', ') + '</b>. Se retira el grupo completo.</div>';
+        }
+
+        if (consumos.length > 0) {
+            var filas = consumos.map(function(c) {
+                var fuente = c.FuenteConsumo + (c.MermaReutilizada ? ' (' + c.MermaReutilizada + ')' : '');
+                return '<tr><td>' + escHtml(c.CodInsumo) + '<br><small style="color:#64748b;">' + escHtml(c.Descripcion) + '</small></td>' +
+                       '<td>' + escHtml(c.NombreColor) + '</td>' +
+                       '<td style="text-align:right;">' + Number(c.Cantidad).toLocaleString('es-PE', { maximumFractionDigits: 3 }) + '</td>' +
+                       '<td>' + escHtml(fuente) + '</td>' +
+                       '<td><small>' + escHtml(c.FechaRegistro) + '</small></td></tr>';
+            }).join('');
+
+            html += '<div style="margin-top:12px; padding:10px; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; text-align:left; font-size:13px; color:#991b1b;">' +
+                    '<i class="fas fa-exclamation-triangle"></i> <b>Se anularán ' + consumos.length + ' consumo(s)</b> y su stock volverá al NP-Item.<br>' +
+                    'Use esta opción <b>solo si los consumos se registraron por error</b>. Si la tinta se usó físicamente, <b>no retire</b> la liquidación: el sistema mostraría más stock del que existe.</div>' +
+                    '<div style="max-height:220px; overflow:auto; margin-top:8px;"><table class="table table-condensed" style="font-size:12px; text-align:left; margin:0;">' +
+                    '<thead><tr><th>Insumo</th><th>Color</th><th style="text-align:right;">Cant. (g)</th><th>Fuente</th><th>Fecha</th></tr></thead>' +
+                    '<tbody>' + filas + '</tbody>' +
+                    '<tfoot><tr><th colspan="2">Total</th><th style="text-align:right;">' + Number(pre.totalCantidad || 0).toLocaleString('es-PE', { maximumFractionDigits: 3 }) + '</th><th colspan="2"></th></tr></tfoot>' +
+                    '</table></div>' +
+                    '<label style="display:block; margin-top:10px; text-align:left; font-weight:600; font-size:13px;">' +
+                    '<input type="checkbox" id="chkConsumosError" style="margin-right:6px;"> Confirmo que estos consumos se registraron por error</label>';
+        }
+
+        Swal.fire({
+            title: '¿Retirar ' + etiquetaLiq(liq) + ' de Operaciones?',
+            html: html,
+            width: consumos.length > 0 ? 760 : undefined,
+            icon: 'warning',
+            input: 'textarea',
+            inputPlaceholder: 'Motivo del retiro...',
+            showCancelButton: true,
+            confirmButtonColor: '#b91c1c',
+            cancelButtonColor: '#6c757d',
+            confirmButtonText: consumos.length > 0 ? 'Sí, anular consumos y retirar' : 'Sí, retirar',
+            cancelButtonText: 'Cancelar',
+            inputValidator: (value) => {
+                if (!value || !value.trim()) return '¡El motivo es obligatorio!';
+                if (consumos.length > 0 && !$('#chkConsumosError').is(':checked')) return 'Marque la confirmación de que los consumos se registraron por error.';
+            }
+        }).then((result) => {
+            if (result.value) {
+                Swal.fire({ title: 'Retirando...', didOpen: () => { Swal.showLoading(); } });
+                $.post('@Url.Action("RetirarFormulaOperacion", "Liquidacion")', { id: idFormula, comentario: result.value, consumosEsperados: consumos.length }, function (res) {
+                    if (res.success) {
+                        Swal.fire('Retirada de Operaciones', res.message, 'success').then(() => {
+                            selectedNP = "";
+                            cargarDataInicial();
+                        });
+                    } else {
+                        Swal.fire('No se pudo retirar', msgError(res), 'error');
+                    }
+                }).fail(function() { Swal.fire('Error', 'Fallo en la conexión.', 'error'); });
+            }
+        });
     }
 
     function avanzarEstadoNP(nuevoEstado, tituloConfirm, textoConfirm) {
@@ -1610,11 +1844,11 @@
         }).then((result) => {
             if (result.value) {
                 Swal.fire({ title: 'Procesando...', didOpen: () => { Swal.showLoading(); } });
-                $.post('@Url.Action("AvanzarEstadoNP", "Liquidacion")', { np: selectedNP, nuevoEstado: nuevoEstado }, function (res) {
+                $.post('@Url.Action("AvanzarEstadoNP", "Liquidacion")', { np: npDe(selectedNP), idFormula: fidDe(selectedNP), nuevoEstado: nuevoEstado }, function (res) {
                     if (res.success) {
                         Swal.fire('¡Éxito!', res.message, 'success').then(() => { cargarDataInicial(); });
                     } else {
-                        Swal.fire('Error', res.message, 'error');
+                        Swal.fire('Error', msgError(res), 'error');
                     }
                 });
             }
@@ -1702,7 +1936,7 @@
                             }
                         });
                     } else {
-                        Swal.fire('Error', res.message, 'error');
+                        Swal.fire('Error', msgError(res), 'error');
                     }
                 }).fail(function() {
                     Swal.fire('Error', 'No se pudo conectar con el servidor', 'error');
@@ -1784,11 +2018,11 @@
 
     function ejecutarAvanceFase3(hasNoMermaGlobal) {
         Swal.fire({ title: 'Procesando...', didOpen: () => { Swal.showLoading(); } });
-        $.post('@Url.Action("AvanzarEstadoNP", "Liquidacion")', { np: selectedNP, nuevoEstado: 'Pendiente', hasNoMermaGlobal: hasNoMermaGlobal }, function (res) {
+        $.post('@Url.Action("AvanzarEstadoNP", "Liquidacion")', { np: npDe(selectedNP), idFormula: fidDe(selectedNP), nuevoEstado: 'Pendiente', hasNoMermaGlobal: hasNoMermaGlobal }, function (res) {
             if (res.success) {
                 Swal.fire('¡Éxito!', res.message, 'success').then(() => { cargarDataInicial(); });
             } else {
-                Swal.fire('Error', res.message, 'error');
+                Swal.fire('Error', msgError(res), 'error');
             }
         }).fail(function() { Swal.fire('Error', 'Fallo en la conexión.', 'error'); });
     }
@@ -1864,11 +2098,11 @@
 
     function ejecutarAvanceFase4(hasNoAjusteGlobal) {
         Swal.fire({ title: 'Procesando...', didOpen: () => { Swal.showLoading(); } });
-        $.post('@Url.Action("AvanzarEstadoNP", "Liquidacion")', { np: selectedNP, nuevoEstado: 'Liquidado', hasNoAjusteGlobal: hasNoAjusteGlobal }, function (res) {
+        $.post('@Url.Action("AvanzarEstadoNP", "Liquidacion")', { np: npDe(selectedNP), idFormula: fidDe(selectedNP), nuevoEstado: 'Liquidado', hasNoAjusteGlobal: hasNoAjusteGlobal }, function (res) {
             if (res.success) {
                 Swal.fire('¡Éxito!', res.message, 'success').then(() => { cargarDataInicial(); });
             } else {
-                Swal.fire('Error', res.message, 'error');
+                Swal.fire('Error', msgError(res), 'error');
             }
         }).fail(function() { Swal.fire('Error', 'Fallo en la conexión.', 'error'); });
     }
@@ -1900,11 +2134,11 @@
             }).then((result) => {
                 if (result.value) {
                     Swal.fire({ title: 'Procesando...', didOpen: () => { Swal.showLoading(); } });
-                    $.post('@Url.Action("TerminarNP", "Liquidacion")', { np: selectedNP, destinoGlobal: "" }, function (res) {
+                    $.post('@Url.Action("TerminarNP", "Liquidacion")', { np: npDe(selectedNP), idFormula: fidDe(selectedNP), destinoGlobal: "" }, function (res) {
                         if (res.success) {
                             Swal.fire('¡Éxito!', res.message, 'success').then(() => { cargarDataInicial(); });
                         } else {
-                            Swal.fire('Error', res.message, 'error');
+                            Swal.fire('Error', msgError(res), 'error');
                         }
                     });
                 }
@@ -1934,11 +2168,11 @@
                 if (result.value) {
                     var destinoGlobal = result.value;
                     Swal.fire({ title: 'Procesando...', didOpen: () => { Swal.showLoading(); } });
-                    $.post('@Url.Action("TerminarNP", "Liquidacion")', { np: selectedNP, destinoGlobal: destinoGlobal }, function (res) {
+                    $.post('@Url.Action("TerminarNP", "Liquidacion")', { np: npDe(selectedNP), idFormula: fidDe(selectedNP), destinoGlobal: destinoGlobal }, function (res) {
                         if (res.success) {
                             Swal.fire('¡Éxito!', res.message, 'success').then(() => { cargarDataInicial(); });
                         } else {
-                            Swal.fire('Error', res.message, 'error');
+                            Swal.fire('Error', msgError(res), 'error');
                         }
                     });
                 }
@@ -1983,13 +2217,47 @@
         });
     }
 
+    // La clave de cada liquidación es su IdFormula (una fila de LIQ_Formulas = NP-Item-Combo).
+    // item.np conserva el texto NP-Item que esperan los endpoints del servidor.
+    function getLiq(key) {
+        return activeLiquidations[key] || finishedLiquidations[key];
+    }
+    function npDe(key) {
+        var l = getLiq(key);
+        return l ? l.np : key;
+    }
+    function fidDe(key) {
+        var l = getLiq(key);
+        return l ? l.idFormula : '';
+    }
+    // Texto del error devuelto por el servidor. Si la respuesta no es JSON (p. ej. la página de
+    // login tras expirar la sesión), se muestra un mensaje en lugar de un "Error" vacío.
+    function msgError(res) {
+        if (res && typeof res === 'object' && res.message) return res.message;
+        if (typeof res === 'string' && res.indexOf('<') >= 0)
+            return 'Su sesión expiró. Recargue la página e inicie sesión nuevamente.';
+        return 'El servidor no devolvió detalle del error. Recargue la página e intente nuevamente.';
+    }
+    function etiquetaLiq(item) {
+        return item.combo ? item.np + ' · ' + item.combo : item.np;
+    }
+
     function mapearMenuLiquidaciones(datosBackend) {
         var dict = {};
+        if (datosBackend && datosBackend.error) {
+            console.error('ObtenerMenuNPs:', datosBackend.error);
+            Swal.fire('Error al cargar las liquidaciones', datosBackend.error, 'error');
+        }
         if (datosBackend && datosBackend.length) {
             datosBackend.forEach(function(item) {
                 var displayNp = item.Item && item.Item !== '0000' && item.Item.length > 0 && item.NP.indexOf(item.Item) === -1 ? item.NP + '-' + item.Item : item.NP;
-                dict[displayNp] = {
-                    np: displayNp, 
+                var key = String(item.IdFormula);
+                dict[key] = {
+                    key: key,
+                    idFormula: item.IdFormula,
+                    combo: item.Combo || '',
+                    grupoNP: item.GrupoNP || [],
+                    np: displayNp,
                     npBase: item.NP,
                     itemBase: item.Item,
                     cliente: item.Cliente, 
@@ -2084,7 +2352,7 @@
                 <div class="np-item ${activeClass}" onclick="selectNP('${key}', 'activa')" id="np-item-${key}">
                     <div class="np-item-icon"><i class="fas fa-file-invoice"></i></div>
                     <div class="np-text">
-                        <div class="np-code">${item.np}</div>
+                        <div class="np-code-row"><div class="np-code">${etiquetaLiq(item)}</div>${GrupoNP.pillHtml(item.grupoNP)}</div>
                         <div class="np-sub">${item.cliente} - ${item.estilo} (${item.estiloPropio || ''})</div>
                     </div>
                 </div>`;
@@ -2106,7 +2374,7 @@
                 <div class="np-item ${activeClass}" onclick="selectNP('${key}', 'terminada')" id="np-item-${key}" style="opacity: 0.7;">
                     <div class="np-item-icon" style="background: #cbd5e1;"><i class="fas fa-archive"></i></div>
                     <div class="np-text">
-                        <div class="np-code">${item.np}</div>
+                        <div class="np-code-row"><div class="np-code">${etiquetaLiq(item)}</div>${GrupoNP.pillHtml(item.grupoNP)}</div>
                         <div class="np-sub">${item.cliente} - Cerrado: ${item.cierre} (${item.estiloPropio || ''})</div>
                     </div>
                 </div>`;
@@ -2114,6 +2382,11 @@
                 $containerTerminadas.append(cardHtml);
             });
         }
+
+        // Popovers de las píldoras "+N NP" (sin seleccionar la tarjeta al hacer clic en la píldora)
+        GrupoNP.init('#listaNPsContainer');
+        GrupoNP.init('#listaNPsTerminadasContainer');
+        $('#listaNPsContainer .gnp-pill, #listaNPsTerminadasContainer .gnp-pill').on('click', function (e) { e.stopPropagation(); });
     }
 
     // ── BUSCADOR SIDEBAR ──
@@ -2150,7 +2423,7 @@
         // Lazy Loading: Si los colores son null, significa que tenemos que ir a traer su detalle a la base de datos
         if (!item.colores) {
             Swal.fire({ title: 'Cargando detalle...', didOpen: () => { Swal.showLoading(); } });
-            $.get('@Url.Action("ObtenerLiquidacionesConsolidadas", "Liquidacion")?estado=' + item.estado + '&npFiltro=' + item.npBase + '&itemFiltro=' + item.itemBase, function(data) {
+            $.get('@Url.Action("ObtenerLiquidacionesConsolidadas", "Liquidacion")?estado=' + item.estado + '&npFiltro=' + encodeURIComponent(item.npBase) + '&itemFiltro=' + encodeURIComponent(item.itemBase) + '&idFormula=' + item.idFormula, function(data) {
                 var dictToUpdate = (tipo === 'activa') ? activeLiquidations : finishedLiquidations;
                 mapearLiquidaciones(data, dictToUpdate, np);
                 Swal.close();
@@ -2159,7 +2432,7 @@
             return;
         }
 
-        $("#lblDetailNP").text(item.np);
+        $("#lblDetailNP").text(etiquetaLiq(item));
         $("#lblDetailCliente").text(item.cliente);
         $("#lblDetailTemporada").text(item.temporada);
         var estilosCombo = [];
@@ -2167,6 +2440,12 @@
         if (item.estiloPropio) estilosCombo.push(item.estiloPropio);
         $("#lblDetailEstilos").text(estilosCombo.join(' / ') || '-');
         $("#lblDetailEstado").text(item.estado);
+        if (item.grupoNP && item.grupoNP.length > 1) {
+            $("#lblDetailGrupoNP").html(GrupoNP.chipsHtml(item.grupoNP));
+            $("#filaGrupoNP").show();
+        } else {
+            $("#filaGrupoNP").hide();
+        }
 
         if (item.estado === 'Terminado') {
             $("#thAccionCierre").hide();
@@ -2213,7 +2492,7 @@
         
         var $saldosTbody = $("#tablaTratamientoSaldos tbody");
         $saldosTbody.empty();
-        $("#lblSaldosNP").text(item.np);
+        $("#lblSaldosNP").text(etiquetaLiq(item));
 
         if(!item.colores || item.colores.length === 0) {
             $coloresContainer.append(`
@@ -2256,7 +2535,7 @@
                                 var titleMerma = col.bloqueoMerma ? 'Merma bloqueada (No existe)' : 'Registrar Merma para el Color';
                                 if (estId !== 2) titleMerma = 'Solo permitido en Fase En Proceso';
 
-                                return `<button class="btn btn-xs btn-warning ${disableMerma ? 'disabled' : ''}" style="font-size:11px; padding:4px 8px; color: #fff; background-color: var(--hialpesa-accent); border-color: var(--hialpesa-accent);" onclick="abrirModalMermaColor('${item.np}', '${col.pantone}')" title="${titleMerma}" ${disableMerma}><i class="fas fa-sync-alt"></i> Merma</button>`;
+                                return `<button class="btn btn-xs btn-warning ${disableMerma ? 'disabled' : ''}" style="font-size:11px; padding:4px 8px; color: #fff; background-color: var(--hialpesa-accent); border-color: var(--hialpesa-accent);" onclick="abrirModalMermaColor('${item.key}', '${col.pantone}')" title="${titleMerma}" ${disableMerma}><i class="fas fa-sync-alt"></i> Merma</button>`;
                             })()}
                         </div>
                     </div>
@@ -2305,9 +2584,9 @@
                         var titleConsumo = estId !== 1 ? 'Solo permitido en Fase Activa' : 'Registrar Consumo';
 
                         accionesHtml = `
-                            <button class="btn btn-xs btn-primary-hialpesa ${estId !== 1 ? 'disabled' : ''}" style="font-size:11px; padding:4px 8px; margin-right: 4px;" onclick="abrirModalOperacion('${item.np}', '${ins.codigo}', 'consumo', '${col.pantone}')" title="${titleConsumo}" ${disableConsumo}><i class="fas fa-tint"></i> Consumo</button>
-                            <button class="btn btn-xs ${disableAjuste ? 'disabled' : ''}" style="font-size:11px; padding:4px 8px; margin-right: 4px; background-color: #0d9488; border-color: #0d9488; color: white;" onclick="abrirModalOperacion('${item.np}', '${ins.codigo}', 'ajuste', '${col.pantone}')" title="${titleAjuste}" ${disableAjuste}><i class="fas fa-sliders-h"></i> Ajuste</button>
-                            <button class="btn btn-xs btn-info" style="font-size:11px; padding:4px 8px; background-color: #0ea5e9; border-color: #0ea5e9; color: #fff; display: none !important;" onclick="abrirModalOperacion('${item.np}', '${ins.codigo}', 'ingreso', '${col.pantone}')" title="Ingreso Adicional"><i class="fas fa-plus"></i></button>
+                            <button class="btn btn-xs btn-primary-hialpesa ${estId !== 1 ? 'disabled' : ''}" style="font-size:11px; padding:4px 8px; margin-right: 4px;" onclick="abrirModalOperacion('${item.key}', '${ins.codigo}', 'consumo', '${col.pantone}')" title="${titleConsumo}" ${disableConsumo}><i class="fas fa-tint"></i> Consumo</button>
+                            <button class="btn btn-xs ${disableAjuste ? 'disabled' : ''}" style="font-size:11px; padding:4px 8px; margin-right: 4px; background-color: #0d9488; border-color: #0d9488; color: white;" onclick="abrirModalOperacion('${item.key}', '${ins.codigo}', 'ajuste', '${col.pantone}')" title="${titleAjuste}" ${disableAjuste}><i class="fas fa-sliders-h"></i> Ajuste</button>
+                            <button class="btn btn-xs btn-info" style="font-size:11px; padding:4px 8px; background-color: #0ea5e9; border-color: #0ea5e9; color: #fff; display: none !important;" onclick="abrirModalOperacion('${item.key}', '${ins.codigo}', 'ingreso', '${col.pantone}')" title="Ingreso Adicional"><i class="fas fa-plus"></i></button>
                         `;
                     }
 
@@ -2362,7 +2641,7 @@
                         var isLiquidado = (item.estado || '').toLowerCase() === 'liquidado' || (item.estado || '').toLowerCase() === 'cerrada';
                         var disabledStr = isLiquidado ? '' : 'disabled="disabled"';
                         var styleStr = isLiquidado ? '' : 'opacity: 0.5; pointer-events: none;';
-                        var accionSaldo = `<button class="btn-action-pill btn-dev" style="white-space: normal; line-height: 1.1; padding: 4px 10px; margin: 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: left; ${styleStr}" ${disabledStr} onclick="abrirModalOperacion('${item.np}', '${ins.codigo}', 'devolucion', '${col.pantone}', ${saldoLiquidar})"><i class="fas fa-exchange-alt" style="font-size: 14px;"></i> <span>Devolver<br>Saldo</span></button>`;
+                        var accionSaldo = `<button class="btn-action-pill btn-dev" style="white-space: normal; line-height: 1.1; padding: 4px 10px; margin: 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: left; ${styleStr}" ${disabledStr} onclick="abrirModalOperacion('${item.key}', '${ins.codigo}', 'devolucion', '${col.pantone}', ${saldoLiquidar})"><i class="fas fa-exchange-alt" style="font-size: 14px;"></i> <span>Devolver<br>Saldo</span></button>`;
 
                         $saldosTbody.append(`
                             <tr>
@@ -2562,7 +2841,7 @@
         }
         Swal.fire({
             title: 'Asignar Stock de Merma',
-            text: `¿Desea asignar el stock del lote de merma ${codigoMerma} a la orden de producción actual (${selectedNP})?`,
+            text: `¿Desea asignar el stock del lote de merma ${codigoMerma} a la orden de producción actual (${etiquetaLiq(getLiq(selectedNP) || { np: selectedNP })})?`,
             icon: 'question',
             showCancelButton: true,
             confirmButtonColor: '#002D72',
@@ -2660,7 +2939,7 @@
             
             $("#tbodyHistorialConsumo").html('<tr><td colspan="4" class="text-center">Cargando historial...</td></tr>');
             
-            $.get('@Url.Action("ObtenerSaldosInsumo", "Liquidacion")?np=' + selectedNP + '&codInsumo=' + codInsumo, function(response) {
+            $.get('@Url.Action("ObtenerSaldosInsumo", "Liquidacion")?np=' + encodeURIComponent(npDe(selectedNP)) + '&codInsumo=' + codInsumo + '&idFormula=' + fidDe(selectedNP), function(response) {
                 if (response && !response.error) {
                     $("#txtSaldoInicial").val(response.StockInicial.toFixed(2));
                     $("#txtSaldoSolicitud").val(response.StockSolicitud.toFixed(2));
@@ -2670,12 +2949,17 @@
                     $tbody.empty();
                     if (response.HistorialConsumo && response.HistorialConsumo.length > 0) {
                         response.HistorialConsumo.forEach(function(op) {
+                            // Si la cantidad se ingresó como suma/resta, se muestra la operación en un tooltip
+                            var calc = /\[Cálculo: ([^\]=]+) =/.exec(op.Motivo || '');
+                            var iconoCalc = calc
+                                ? ` <i class="fas fa-calculator" style="color:#64748b; cursor:help;" title="${$('<div>').text(calc[1].trim()).html()}"></i>`
+                                : '';
                             $tbody.append(`
                                 <tr>
                                     <td class="text-center">${op.Fecha}</td>
                                     <td>${op.Usuario}</td>
                                     <td>${(op.Fuente || '').replace('Stock Merma (', 'Stock Merma<br>(')}</td>
-                                    <td class="text-center" style="color: var(--hialpesa-dark);"><strong>${op.Cantidad.toFixed(2)}</strong></td>
+                                    <td class="text-center" style="color: var(--hialpesa-dark);"><strong>${op.Cantidad.toFixed(2)}</strong>${iconoCalc}</td>
                                 </tr>
                             `);
                         });
@@ -2767,7 +3051,7 @@
             $("#lblEqAjuste").text('').show();
             $("#ddlAjusteInsumo").html(selectOptionsHtml).prop("disabled", true);
             
-            $.get('@Url.Action("ObtenerSaldosInsumo", "Liquidacion")?np=' + np + '&codInsumo=' + codInsumo, function(response) {
+            $.get('@Url.Action("ObtenerSaldosInsumo", "Liquidacion")?np=' + encodeURIComponent(npDe(np)) + '&codInsumo=' + codInsumo + '&idFormula=' + fidDe(np), function(response) {
                 if (response && !response.error) {
                     $("#txtAjusteSaldoInicial").val(response.StockInicial.toFixed(2));
                     $("#txtAjusteSaldoSolicitud").val(response.StockSolicitud.toFixed(2));
@@ -2808,7 +3092,7 @@
         $tbody.empty();
         $tbody.append(`<tr><td colspan="5" class="text-center text-muted" style="padding: 15px;"><i class="fas fa-spinner fa-spin"></i> Cargando historial...</td></tr>`);
 
-        $.get('@Url.Action("ObtenerMermasPorColor", "Liquidacion")', { np: np, color: pantoneDesc }, function(data) {
+        $.get('@Url.Action("ObtenerMermasPorColor", "Liquidacion")', { np: npDe(np), idFormula: fidDe(np), color: pantoneDesc }, function(data) {
             $tbody.empty();
             if(data.error) {
                 $tbody.append(`<tr><td colspan="5" class="text-center text-danger">Error al cargar historial.</td></tr>`);
@@ -2867,7 +3151,7 @@
         $tbody.empty();
         $tbody.append(`<tr><td colspan="5" class="text-center text-muted" style="padding: 15px;"><i class="fas fa-spinner fa-spin"></i> Cargando historial...</td></tr>`);
 
-        $.get('@Url.Action("ObtenerAjustesPorInsumo", "Liquidacion")', { np: np, codInsumo: codInsumo }, function(data) {
+        $.get('@Url.Action("ObtenerAjustesPorInsumo", "Liquidacion")', { np: npDe(np), idFormula: fidDe(np), codInsumo: codInsumo }, function(data) {
             $tbody.empty();
             if(data.error) {
                 $tbody.append(`<tr><td colspan="5" class="text-center text-danger">Error al cargar historial.</td></tr>`);
@@ -2906,7 +3190,7 @@
         $tbody.empty();
         $tbody.append(`<tr><td colspan="4" class="text-center text-muted" style="padding: 15px;"><i class="fas fa-spinner fa-spin"></i> Cargando historial...</td></tr>`);
 
-        $.get('@Url.Action("ObtenerDevolucionesPorInsumo", "Liquidacion")', { np: np, codInsumo: codInsumo }, function(data) {
+        $.get('@Url.Action("ObtenerDevolucionesPorInsumo", "Liquidacion")', { np: npDe(np), codInsumo: codInsumo }, function(data) {
             $tbody.empty();
             if(data.error) {
                 $tbody.append(`<tr><td colspan="4" class="text-center text-danger">Error al cargar historial.</td></tr>`);
@@ -2932,7 +3216,7 @@
     // ── FUNCION MAESTRA PARA ENVIAR OPERACION AL SERVIDOR ──
     function enviarOperacion(np, codInsumo, tipoOpe, cant, motivo, mermaRef, modalId, fuenteConsumo, colorPantone) {
         var ope = {
-            NP: np, CodInsumo: codInsumo, TipoOperacion: tipoOpe, 
+            NP: npDe(np), IdFormula: fidDe(np), CodInsumo: codInsumo, TipoOperacion: tipoOpe,
             Cantidad: cant, Motivo: motivo, MermaReutilizada: mermaRef,
             FuenteConsumo: fuenteConsumo || null,
             NombreColor: colorPantone || null
@@ -2956,11 +3240,11 @@
     // ── REGISTRO DE ACCIÓN: CONSUMO ──
     function registrarConsumo() {
         var codInsumo = $("#ddlConsumoInsumo").val();
-        var cant = parseFloat($("#txtConsumoCantidad").val());
+        var cant = CantidadCalc.valor("#txtConsumoCantidad"); // admite 200+522+478
         var fuente = $("input[name='optFuenteConsumo']:checked").val();
 
         if (isNaN(cant) || cant <= 0) {
-            Swal.fire({ title: 'Error', text: 'Ingrese una cantidad válida mayor a 0.', icon: 'error', confirmButtonColor: '#002D72' });
+            Swal.fire({ title: 'Error', text: CantidadCalc.evaluar($("#txtConsumoCantidad").val()).error || 'Ingrese una cantidad válida mayor a 0.', icon: 'error', confirmButtonColor: '#002D72' });
             return;
         }
 
@@ -2993,13 +3277,14 @@
         }
 
         var pantone = $("#consumoModal").data("color");
+        motivo += CantidadCalc.sufijoMotivo("#txtConsumoCantidad"); // trazabilidad: [Cálculo: 200+522+478 = 1200 g]
         enviarOperacion(selectedNP, codInsumo, "Consumo", cant, motivo, mermaRef, "#consumoModal", fuente, pantone);
     }
 
     // ── REGISTRO DE ACCIÓN: MERMA POR COLOR ──
     function registrarMermaColorBtn() {
         var isNoMerma = $("#chkNoMerma").is(":checked");
-        var cant = parseFloat($("#txtMermaColorCantidad").val());
+        var cant = CantidadCalc.valor("#txtMermaColorCantidad"); // admite sumas/restas; la merma no guarda motivo
         var fechaVenc = $("#txtMermaColorVencimiento").val();
         var pantone = $("#hdnMermaColorPantone").val();
 
@@ -3015,7 +3300,8 @@
         }
 
         var objMerma = {
-            NP: selectedNP,
+            NP: npDe(selectedNP),
+            IdFormula: fidDe(selectedNP),
             NombreColor: pantone,
             Gramos: isNoMerma ? 0 : cant,
             FechaVencimiento: fechaVenc
@@ -3039,7 +3325,7 @@
     function registrarAjuste() {
         var codInsumo = $("#ddlAjusteInsumo").val();
         var isNoAjuste = $("#chkNoAjuste").is(":checked");
-        var cant = parseFloat($("#txtAjusteCantidad").val());
+        var cant = CantidadCalc.valor("#txtAjusteCantidad");
         var motivo = $("#txtAjusteMotivo").val().trim();
         var pantone = $("#ajusteModal").data("color");
         var fuenteAjuste = $("input[name='optFuenteAjuste']:checked").val();
@@ -3078,13 +3364,14 @@
         }
         
         var cantFinal = isNoAjuste ? 0 : cant;
-        enviarOperacion(selectedNP, codInsumo, "Ajuste", cantFinal, isNoAjuste ? "No existe ajuste" : motivo, mermaRef, "#ajusteModal", fuenteAjuste, pantone);
+        // "No existe ajuste" debe quedar exacto (lo usa el bloqueo de ajuste); solo los ajustes reales llevan el cálculo
+        enviarOperacion(selectedNP, codInsumo, "Ajuste", cantFinal, isNoAjuste ? "No existe ajuste" : motivo + CantidadCalc.sufijoMotivo("#txtAjusteCantidad"), mermaRef, "#ajusteModal", fuenteAjuste, pantone);
     }
 
     // ── REGISTRO DE ACCIÓN: INGRESO ADICIONAL ──
     function registrarIngreso() {
         var codInsumo = $("#ddlIngresoInsumo").val();
-        var cant = parseFloat($("#txtIngresoCantidad").val());
+        var cant = CantidadCalc.valor("#txtIngresoCantidad");
         var motivo = $("#txtIngresoMotivo").val().trim();
         var mermaReutilizada = $("#ddlIngresoReutilizarMerma").val();
 
@@ -3096,16 +3383,17 @@
             Swal.fire({ title: 'Campo requerido', text: 'Por favor, detalle el motivo de este ingreso adicional.', icon: 'warning', confirmButtonColor: '#002D72' });
             return;
         }
-        enviarOperacion(selectedNP, codInsumo, "Ingreso", cant, motivo, mermaReutilizada, "#ingresoModal");
+        enviarOperacion(selectedNP, codInsumo, "Ingreso", cant, motivo + CantidadCalc.sufijoMotivo("#txtIngresoCantidad"), mermaReutilizada, "#ingresoModal");
     }
 
     // ── REGISTRO DE ACCIÓN: DEVOLUCIÓN AL ALMACÉN ──
     function registrarDevolucion() {
         var codInsumo = $("#ddlDevolucionInsumo").val();
-        var cant = parseFloat($("#txtDevolucionCantidad").val());
+        var cant = CantidadCalc.valor("#txtDevolucionCantidad");
         var tipoDevolucion = $("#ddlTipoDevolucion").val();
         var motivoDestino = $("#ddlMotivoDevolucion").val();
-        var motivo = tipoDevolucion + ' - ' + motivoDestino;
+        // El motivo empieza con el destino ("Almacén Central..."), que usan los saldos; el cálculo va al final
+        var motivo = tipoDevolucion + ' - ' + motivoDestino + CantidadCalc.sufijoMotivo("#txtDevolucionCantidad");
 
         if (isNaN(cant) || cant <= 0) {
             Swal.fire({ title: 'Error', text: 'Ingrese una cantidad válida mayor a 0.', icon: 'error', confirmButtonColor: '#002D72' });
@@ -3293,13 +3581,19 @@
     // --- UX: Conversión Dinámica de Gramos a Kilos y Alertas Smart ---
     function actualizarEquivalenciaUX() {
         $('.conversion-gramos').each(function() {
-            var val = parseFloat($(this).val());
+            // El campo acepta sumas y restas (ej. 200+522+478): se muestra el resultado en vivo
+            var calc = CantidadCalc.evaluar($(this).val());
+            var val = calc.valor;
             var targetId = $(this).data('target');
             var $lbl = $('#' + targetId);
             var modalId = $(this).closest('.modal').attr('id');
 
-            if (isNaN(val) || val <= 0) {
+            if (calc.vacio) {
                 $lbl.text('');
+                return;
+            }
+            if (!calc.ok) {
+                $lbl.html('<i class="fas fa-exclamation-circle"></i> ' + calc.error).css('color', '#dc3545');
                 return;
             }
 
@@ -3333,7 +3627,14 @@
                 else color = '#8b5cf6'; // Morado (Almacén Operativo interno)
             }
             
-            var htmlEq = '<i class="fas ' + icon + '"></i> Equivale a: ' + (val / 1000).toFixed(3) + ' KG';
+            var htmlEq;
+            if (calc.expresion) {
+                // Operación: muestra la cuenta y el resultado destacado
+                htmlEq = '<i class="fas fa-calculator"></i> ' + calc.expresion.replace(/([+\-])/g, ' $1 ') +
+                         ' = <span class="cc-resultado">' + val.toLocaleString('es-PE') + ' g</span> · ' + (val / 1000).toFixed(3) + ' KG';
+            } else {
+                htmlEq = '<i class="fas ' + icon + '"></i> Equivale a: ' + (val / 1000).toFixed(3) + ' KG';
+            }
             
             // Smart Warning
             if (val >= 20000) {
@@ -3344,6 +3645,7 @@
         });
     }
 
+    CantidadCalc.init('.conversion-gramos');
     $('.conversion-gramos').on('input', actualizarEquivalenciaUX);
     $("input[name='optFuenteConsumo']").on('change', actualizarEquivalenciaUX);
     $("input[name='optFuenteAjuste']").on('change', actualizarEquivalenciaUX);

@@ -4,6 +4,7 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
     string rolActual = ViewBag.RolActual ?? "Visualizador";
     bool soloLectura = Model.IsReadOnly || Model.Estado == "Terminado" || Model.Estado == "Liquidado" || Model.Estado == "Cerrada";
+    var grupoNP = ViewBag.GrupoNP as List<AppGenReceta.BE.NPGrupoBE> ?? new List<AppGenReceta.BE.NPGrupoBE>();
 }
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -145,7 +146,26 @@
                         <div class="form-group"><label>NP - MV</label><input type="text" class="form-control" value="@Model.NP" readonly /></div>
                     </div>
                     <div class="col-xs-6 col-sm-3">
-                        <div class="form-group"><label>Prendas</label><input type="text" class="form-control" value="@Model.PrendasReq" readonly /></div>
+                        <div class="form-group"><label>Prendas</label><input type="text" id="txtPrendasFormula" class="form-control" value="@Model.PrendasReq" readonly /></div>
+                    </div>
+                    <div class="col-xs-12 col-sm-6">
+                        <div class="form-group">
+                            <label>NP del grupo</label>
+                            <div class="gnp-cabecera">
+                                <div id="gnpChips" class="gnp-chips" data-gnp="@string.Join(";", grupoNP.Select(g => g.NP + "|" + g.Prendas + "|" + g.Version + "|" + (g.EsPrincipal ? "P" : "")))">
+                                    @if (grupoNP.Count < 2)
+                                    {
+                                        <span class="gnp-vacio">Solo @Model.NP</span>
+                                    }
+                                </div>
+                                @if (!soloLectura)
+                                {
+                                    <button type="button" class="btn-gnp-sync" id="btnSincronizarGrupo" title="Copiar el grupo de NP aprobado de la receta (NP y Prendas) y recalcular las prendas">
+                                        <i class="fas fa-sync-alt"></i> Sincronizar grupo
+                                    </button>
+                                }
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -277,4 +297,54 @@
     </script>
     
     <script src="@Url.Content("~/Scripts/Liquidacion/EditarFormula.js")?v=@DateTime.Now.Ticks"></script>
+    <script src="@Url.Content("~/Scripts/Liquidacion/GrupoNP.js")?v=@DateTime.Now.Ticks"></script>
+    <style>
+        .gnp-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+                        min-height: 34px; padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; background: #eee; }
+        .gnp-chips { display: flex; flex-wrap: wrap; align-items: center; }
+        .gnp-vacio { color: #64748b; font-size: 13px; }
+        .btn-gnp-sync { flex: 0 0 auto; height: 28px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 600;
+                        color: #002D72; background: #fff; border: 1px solid #c7d4ea; }
+        .btn-gnp-sync:hover { background: #e8eef8; }
+    </style>
+    <script>
+        function pintarGrupoNP(grupo) {
+            var $c = $('#gnpChips');
+            if (grupo && grupo.length > 1) {
+                $c.html(GrupoNP.chipsHtml(grupo));
+            } else {
+                $c.html('<span class="gnp-vacio">Solo @Model.NP</span>');
+            }
+        }
+
+        $(function () {
+            pintarGrupoNP(GrupoNP.parse($('#gnpChips').attr('data-gnp')));
+
+            $('#btnSincronizarGrupo').on('click', function () {
+                Swal.fire({
+                    title: '¿Sincronizar grupo de NP?',
+                    html: 'Se copiarán las NP del grupo aprobado de la receta (pantalla <b>NP y Prendas</b>).<br>' +
+                          'Las prendas de la fórmula pasarán a ser la <b>suma del grupo</b> y las recepciones de esas NP sumarán a esta liquidación.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#002D72',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, sincronizar',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (r) {
+                    if (!r.isConfirmed) return;
+                    Swal.fire({ title: 'Sincronizando...', allowOutsideClick: false, didOpen: function () { Swal.showLoading(); } });
+                    $.post('@Url.Action("SincronizarGrupoFormula", "Liquidacion")', { id: window.idFormulaActual }, function (res) {
+                        if (res.success) {
+                            pintarGrupoNP(res.grupo);
+                            if (res.grupo && res.grupo.length) $('#txtPrendasFormula').val(GrupoNP.total(res.grupo));
+                            Swal.fire('Grupo sincronizado', res.message, 'success');
+                        } else {
+                            Swal.fire('No se pudo sincronizar', res.message, 'warning');
+                        }
+                    }).fail(function () { Swal.fire('Error', 'Fallo en la conexión.', 'error'); });
+                });
+            });
+        });
+    </script>
 }

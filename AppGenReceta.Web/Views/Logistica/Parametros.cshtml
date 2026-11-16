@@ -1,0 +1,52 @@
+@{
+    ViewBag.Title = "Parámetros de Reposición";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<link href="~/Content/Logistica.css?v=@DateTime.Now.Ticks" rel="stylesheet" />
+
+<div class="log-wrap" id="pagParam"
+     data-url-datos="@Url.Action("ObtenerParametros", "Logistica")"
+     data-url-guardar-insumo="@Url.Action("GuardarParametroInsumo", "Logistica")"
+     data-url-guardar-general="@Url.Action("GuardarParametroGeneral", "Logistica")">
+
+    <div class="log-head">
+        <div>
+            <h1>Parámetros de Reposición</h1>
+            <p>Reglas con las que se calcula el Horizonte de Stock. Los cambios se aplican en el siguiente cálculo.</p>
+        </div>
+        <div class="acciones">
+            <a href="@Url.Action("Index", "Logistica")" class="btn btn-log"><i class="fas fa-arrow-left"></i> Regresar</a>
+        </div>
+    </div>
+
+    <div class="log-panel">
+        <div class="log-panel-head"><h3><i class="fas fa-gear"></i> Valores generales</h3><small>se usan cuando el insumo no tiene un valor propio</small></div>
+        <div id="contGenerales" style="padding:14px 16px;"><div class="log-cargando"><i class="fas fa-spinner fa-spin"></i> Cargando...</div></div>
+    </div>
+
+    <div class="log-panel">
+        <div class="log-panel-head">
+            <h3><i class="fas fa-flask"></i> Por insumo <small id="lblConteo"></small></h3>
+            <small>Deje en blanco para usar el valor general · desmarque "Incluir" para excluir el insumo del horizonte</small>
+        </div>
+        <div class="log-filtros" style="border:0; border-radius:0; margin:0; border-bottom:1px solid #e2e8f0;">
+            <div class="campo" style="min-width:240px;"><label for="txtBuscar">Buscar insumo</label><input type="text" id="txtBuscar" class="form-control" placeholder="Código o descripción..." /></div>
+            <div class="campo"><label for="cboFamilia">Familia</label><select id="cboFamilia" class="form-control"><option value="">Todas</option></select></div>
+            <div class="campo"><label for="cboVer">Mostrar</label>
+                <select id="cboVer" class="form-control">
+                    <option value="">Todos</option>
+                    <option value="propios">Solo con valores propios</option>
+                    <option value="excluidos">Solo excluidos</option>
+                </select>
+            </div>
+        </div>
+        <div class="log-tabla-wrap" id="contTabla"><div class="log-cargando"><i class="fas fa-spinner fa-spin"></i> Cargando...</div></div>
+    </div>
+</div>
+
+@section scripts {
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="~/Scripts/Logistica/Comun.js?v=@DateTime.Now.Ticks"></script>
+    <script src="~/Scripts/Logistica/Parametros.js?v=@DateTime.Now.Ticks"></script>
+}

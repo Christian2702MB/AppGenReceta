@@ -47,6 +47,42 @@ namespace AppGenReceta.BL
             catch (Exception ex) { throw ex; }
         }
 
+        public Dictionary<int, List<NPGrupoBE>> ObtenerGruposNPFormulas(IEnumerable<int> idsFormula)
+        {
+            try
+            {
+                return new Liquidacion_DA().ObtenerGruposNPFormulas(idsFormula);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public LIQ_TransicionResultadoBE SincronizarGrupoFormula(int idFormula, string usuario)
+        {
+            try
+            {
+                return new Liquidacion_DA().SincronizarGrupoFormula(idFormula, usuario);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public string ObtenerFormulaPrincipalDeNP(string np)
+        {
+            try
+            {
+                return new Liquidacion_DA().ObtenerFormulaPrincipalDeNP(np);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public LIQ_TransicionResultadoBE ReactivarFormulaOperacion(int idFormula, string usuario)
+        {
+            try
+            {
+                return new Liquidacion_DA().ReactivarFormulaOperacion(idFormula, usuario);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
         public List<LIQ_NPSinRecepcionBE> ObtenerLiquidacionesActivasCombo()
         {
             try
@@ -74,11 +110,47 @@ namespace AppGenReceta.BL
             catch (Exception ex) { throw ex; }
         }
 
-        public bool EliminarFormula(int idFormula, string usuario, string comentario)
+        public LIQ_TransicionResultadoBE EliminarFormula(int idFormula, string usuario, string comentario, string codUsuario)
         {
             try
             {
-                return new Liquidacion_DA().EliminarFormula(idFormula, usuario, comentario);
+                return new Liquidacion_DA().EliminarFormula(idFormula, usuario, comentario, codUsuario);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public LIQ_RetiroPreviewBE PrevisualizarRetiroFormula(int idFormula)
+        {
+            try
+            {
+                return new Liquidacion_DA().PrevisualizarRetiroFormula(idFormula);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public LIQ_TransicionResultadoBE RetirarFormulaOperacion(int idFormula, string usuario, string comentario, string codUsuario, int consumosEsperados = 0)
+        {
+            try
+            {
+                return new Liquidacion_DA().RetirarFormulaOperacion(idFormula, usuario, comentario, codUsuario, consumosEsperados);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public Dictionary<int, LIQ_EstadoEliminacionBE> ObtenerEstadoEliminacion(IEnumerable<int> idsFormula)
+        {
+            try
+            {
+                return new Liquidacion_DA().ObtenerEstadoEliminacion(idsFormula);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public bool UsuarioAutorizado(string codUsuario, string accion)
+        {
+            try
+            {
+                return new Liquidacion_DA().UsuarioAutorizado(codUsuario, accion);
             }
             catch (Exception ex) { throw ex; }
         }
@@ -123,11 +195,11 @@ namespace AppGenReceta.BL
             catch (Exception ex) { throw ex; }
         }
 
-        public List<LIQ_LiquidacionConsolidadaBE> ObtenerLiquidacionesConsolidadas(string estado, string npFiltro = null, string itemFiltro = null)
+        public List<LIQ_LiquidacionConsolidadaBE> ObtenerLiquidacionesConsolidadas(string estado, string npFiltro = null, string itemFiltro = null, int? idFormula = null)
         {
             try
             {
-                return new Liquidacion_DA().ObtenerLiquidacionesConsolidadas(estado, npFiltro, itemFiltro);
+                return new Liquidacion_DA().ObtenerLiquidacionesConsolidadas(estado, npFiltro, itemFiltro, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
@@ -141,11 +213,11 @@ namespace AppGenReceta.BL
             catch (Exception ex) { throw ex; }
         }
 
-        public LIQ_SaldosPopupBE ObtenerSaldosPopup(string np, string codInsumo, string nombreColor = null, int? idVisita = null)
+        public LIQ_SaldosPopupBE ObtenerSaldosPopup(string np, string codInsumo, string nombreColor = null, int? idVisita = null, int? idFormula = null)
         {
             try
             {
-                return new Liquidacion_DA().ObtenerSaldosPopup(np, codInsumo, nombreColor, idVisita);
+                return new Liquidacion_DA().ObtenerSaldosPopup(np, codInsumo, nombreColor, idVisita, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
@@ -189,20 +261,20 @@ namespace AppGenReceta.BL
             }
         }
 
-        public List<LIQ_MermaHistoricoBE> ObtenerMermasPorColor(string np, string color)
+        public List<LIQ_MermaHistoricoBE> ObtenerMermasPorColor(string np, string color, int? idFormula = null)
         {
             try
             {
-                return new Liquidacion_DA().ObtenerMermasPorColor(np, color);
+                return new Liquidacion_DA().ObtenerMermasPorColor(np, color, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
 
-        public List<LIQ_AjusteHistoricoBE> ObtenerAjustesPorInsumo(string np, string codInsumo)
+        public List<LIQ_AjusteHistoricoBE> ObtenerAjustesPorInsumo(string np, string codInsumo, int? idFormula = null)
         {
             try
             {
-                return new Liquidacion_DA().ObtenerAjustesPorInsumo(np, codInsumo);
+                return new Liquidacion_DA().ObtenerAjustesPorInsumo(np, codInsumo, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
@@ -220,38 +292,38 @@ namespace AppGenReceta.BL
         // MAQUINA DE ESTADOS
         // =======================================================================
 
-        public LIQ_TransicionResultadoBE AvanzarEstadoNP(string np, string nuevoEstado, string usuario)
+        public LIQ_TransicionResultadoBE AvanzarEstadoNP(string np, string nuevoEstado, string usuario, int? idFormula = null)
         {
             try
             {
-                return new Liquidacion_DA().AvanzarEstadoNP(np, nuevoEstado, usuario);
+                return new Liquidacion_DA().AvanzarEstadoNP(np, nuevoEstado, usuario, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
 
-        public void RegistrarNoMermaGlobal(string np, string usuario)
+        public void RegistrarNoMermaGlobal(string np, string usuario, int? idFormula = null)
         {
             try
             {
-                new Liquidacion_DA().RegistrarNoMermaGlobal(np, usuario);
+                new Liquidacion_DA().RegistrarNoMermaGlobal(np, usuario, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
 
-        public void RegistrarNoAjusteGlobal(string np, string usuario)
+        public void RegistrarNoAjusteGlobal(string np, string usuario, int? idFormula = null)
         {
             try
             {
-                new Liquidacion_DA().RegistrarNoAjusteGlobal(np, usuario);
+                new Liquidacion_DA().RegistrarNoAjusteGlobal(np, usuario, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }
 
-        public LIQ_TransicionResultadoBE TerminarNP(string np, string destinoGlobal, string usuario)
+        public LIQ_TransicionResultadoBE TerminarNP(string np, string destinoGlobal, string usuario, int? idFormula = null)
         {
             try
             {
-                return new Liquidacion_DA().TerminarNP(np, destinoGlobal, usuario);
+                return new Liquidacion_DA().TerminarNP(np, destinoGlobal, usuario, idFormula);
             }
             catch (Exception ex) { throw ex; }
         }

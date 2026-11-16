@@ -51,6 +51,7 @@
     <Compile Include="Liquidacion_BL.cs" />
     <Compile Include="LiquidacionStockReq_BL.cs" />
     <Compile Include="LIQ_MovimientoBL.cs" />
+    <Compile Include="Logistica_BL.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AppGenReceta.BE\AppGenReceta.BE.csproj">

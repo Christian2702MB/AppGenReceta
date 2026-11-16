@@ -3,6 +3,18 @@
     ViewBag.Title = "Mantenimiento de Fórmulas";
     Layout = "~/Views/Shared/_Layout.cshtml";
     string rolActual = Session["RolUsuario"] != null ? Session["RolUsuario"].ToString() : "Visualizador";
+    bool puedeEliminar = ViewBag.PuedeEliminar == true;
+    var estadosEliminacion = ViewBag.EstadosEliminacion as Dictionary<int, AppGenReceta.BE.LIQ_EstadoEliminacionBE>
+                             ?? new Dictionary<int, AppGenReceta.BE.LIQ_EstadoEliminacionBE>();
+    var gruposNP = ViewBag.GruposNP as Dictionary<int, List<AppGenReceta.BE.NPGrupoBE>>
+                   ?? new Dictionary<int, List<AppGenReceta.BE.NPGrupoBE>>();
+}
+@functions {
+    // Grupo de NP como cadena "NP|Prendas|Version|P;..." para el componente GrupoNP.js
+    string CadenaGrupo(List<AppGenReceta.BE.NPGrupoBE> grupo)
+    {
+        return string.Join(";", grupo.Select(g => g.NP + "|" + g.Prendas + "|" + g.Version + "|" + (g.EsPrincipal ? "P" : "")));
+    }
 }
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -152,6 +164,61 @@
     .badge-pendiente { background: #ffeeba; color: #856404; }
     .badge-liquidado { background: #d1ecf1; color: #0c5460; }
     .badge-terminado { background: #e2e3e5; color: #383d41; }
+
+    .nota-estado {
+        display: block;
+        margin-top: 6px;
+        font-size: 11px;
+        color: #64748b;
+        white-space: nowrap;
+    }
+
+    /* ACCIONES POR FILA: una acción principal con texto + acción destructiva secundaria como ícono */
+    .acciones-fila {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex-wrap: nowrap;
+    }
+    .btn-accion-editar {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #fff;
+        background: var(--hialpesa-blue);
+        border: 1px solid var(--hialpesa-blue);
+        text-decoration: none;
+    }
+    .btn-accion-editar:hover, .btn-accion-editar:focus {
+        background: #004085;
+        border-color: #004085;
+        color: #fff;
+        text-decoration: none;
+    }
+    .btn-accion-icono {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border-radius: 8px;
+        font-size: 13px;
+        background: #fff;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    .btn-accion-eliminar { color: #b91c1c; border: 1px solid #fecaca; }
+    .btn-accion-eliminar:hover, .btn-accion-eliminar:focus { background: #fef2f2; border-color: #f87171; color: #991b1b; }
+    .btn-accion-bloqueado { color: #94a3b8; border: 1px solid #e2e8f0; background: #f8fafc; cursor: help; }
+    .btn-accion-bloqueado:hover, .btn-accion-bloqueado:focus { color: #64748b; border-color: #cbd5e1; }
+    .table .btn-accion-icono:hover { transform: none; box-shadow: none; }
 </style>
 
 <div class="container-fluid py-4">
@@ -250,13 +317,30 @@
                     <tbody>
                         @foreach (var item in Model)
                         {
+                            AppGenReceta.BE.LIQ_EstadoEliminacionBE condicion = null;
+                            estadosEliminacion.TryGetValue(item.IdFormula, out condicion);
+                            string motivoBloqueo = null;
+                            if (condicion != null && condicion.EnOperacion)
+                            {
+                                motivoBloqueo = "Está en Control Operativo. Primero retírela desde Control Operativo (NPs).";
+                            }
+                            else if (condicion != null && condicion.TieneMovimientos)
+                            {
+                                motivoBloqueo = "Tiene consumos, ajustes, devoluciones o mermas registradas.";
+                            }
                             <tr>
                                 <td class="text-center font-weight-bold text-primary">@item.Cliente</td>
                                 <td class="text-center">@item.Temporada</td>
                                 <td class="text-center">@item.Estilo<br>@item.EstiloPropio</td>
                                 <td class="text-center">@item.ComboCabecera</td>
                                 <td class="text-center">@item.Item</td>
-                                <td class="text-center">@item.NP</td>
+                                <td class="text-center" style="white-space: nowrap;">
+                                    @item.NP
+                                    @if (gruposNP.ContainsKey(item.IdFormula))
+                                    {
+                                        <span class="gnp-slot" data-gnp="@CadenaGrupo(gruposNP[item.IdFormula])"></span>
+                                    }
+                                </td>
                                 <td class="text-center">
                                     @if (item.Estado == "Activa")
                                     {
@@ -286,15 +370,38 @@
                                     {
                                         <span class="badge-estado badge-cerrada">@item.Estado</span>
                                     }
+                                    @if (condicion != null && condicion.RetiradaOperacion)
+                                    {
+                                        <span class="nota-estado"><i class="fas fa-sign-out-alt"></i> Retirada de Operaciones</span>
+                                    }
                                 </td>
                                 <td class="text-center">@item.FechaRegistro<br>@item.HoraRegistro</td>
                                 <td class="text-center">
                                     <div class="btn-group">
                                         @if (rolActual == "Liquidador")
                                         {
-                                            <a href="@Url.Action("EditarFormula", "Liquidacion", new { id = item.IdFormula })" class="btn btn-primary btn-sm">
-                                                <i class="fas fa-edit"></i> Editar
-                                            </a>
+                                            <div class="acciones-fila">
+                                                <a href="@Url.Action("EditarFormula", "Liquidacion", new { id = item.IdFormula })" class="btn-accion-editar">
+                                                    <i class="fas fa-pen"></i> Editar
+                                                </a>
+                                                @if (puedeEliminar && condicion != null)
+                                                {
+                                                    if (motivoBloqueo == null)
+                                                    {
+                                                        <button type="button" class="btn-accion-icono btn-accion-eliminar" title="Eliminar fórmula"
+                                                                onclick="eliminarFormula(@item.IdFormula)">
+                                                            <i class="fas fa-trash-alt"></i>
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button type="button" class="btn-accion-icono btn-accion-bloqueado" title="@motivoBloqueo"
+                                                                data-motivo="@motivoBloqueo" onclick="explicarBloqueoEliminar(this)">
+                                                            <i class="fas fa-lock"></i>
+                                                        </button>
+                                                    }
+                                                }
+                                            </div>
                                         }
                                         @if (rolActual == "Administrador")
                                         {
@@ -328,7 +435,20 @@
 
 @section scripts {
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="@Url.Content("~/Scripts/Liquidacion/GrupoNP.js")?v=@DateTime.Now.Ticks"></script>
     <script>
+        $(function () { GrupoNP.init('#tblFormulas'); });
+    </script>
+    <script>
+        function explicarBloqueoEliminar(btn) {
+            Swal.fire({
+                title: 'No se puede eliminar',
+                text: $(btn).data('motivo'),
+                icon: 'info',
+                confirmButtonColor: '#002D72'
+            });
+        }
+
         function eliminarFormula(id) {
             Swal.fire({
                 title: '¿Eliminar Fórmula?',

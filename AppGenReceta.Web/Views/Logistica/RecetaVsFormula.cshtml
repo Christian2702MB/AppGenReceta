@@ -1,0 +1,64 @@
+@{
+    ViewBag.Title = "Receta vs Fórmula";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<link href="~/Content/Logistica.css?v=@DateTime.Now.Ticks" rel="stylesheet" />
+
+<div class="log-wrap" id="pagRxF" data-url-datos="@Url.Action("ObtenerRecetaVsFormula", "Logistica")">
+
+    <div class="log-head">
+        <div>
+            <h1>Receta vs Fórmula</h1>
+            <p>¿Matizados formula lo que diseñó Desarrollo? Composición de cada insumo en la mezcla, receta frente a fórmula.</p>
+        </div>
+        <div class="acciones">
+            <a href="@Url.Action("Index", "Logistica")" class="btn btn-log"><i class="fas fa-arrow-left"></i> Regresar</a>
+        </div>
+    </div>
+
+    <div class="log-filtros">
+        <div class="campo"><label for="txtDesde">Fórmulas desde</label><input type="date" id="txtDesde" class="form-control" /></div>
+        <div class="campo"><label for="txtHasta">Hasta</label><input type="date" id="txtHasta" class="form-control" /></div>
+        <div class="campo" style="min-width:240px;"><label for="txtBuscar">Buscar</label><input type="text" id="txtBuscar" class="form-control" placeholder="NP, cliente, item, insumo..." /></div>
+        <div class="campo">
+            <label for="cboEstado">Insumos</label>
+            <select id="cboEstado" class="form-control">
+                <option value="">Todos</option>
+                <option value="dif" selected>Solo con diferencias</option>
+                <option value="Agregado en fórmula">Agregado en fórmula</option>
+                <option value="No usado en fórmula">No usado en fórmula</option>
+                <option value="Ajustado">Ajustado (&gt; 2 pts)</option>
+                <option value="Similar">Similar (≤ 2 pts)</option>
+            </select>
+        </div>
+        <div class="campo" style="min-width:auto;"><button type="button" id="btnCalcular" class="btn btn-log btn-log-primario"><i class="fas fa-magnifying-glass"></i> Consultar</button></div>
+    </div>
+
+    <div class="log-ayuda">
+        <i class="fas fa-circle-info"></i>
+        Cada fórmula se empareja con la última receta activa del mismo <b>Item + Combo</b> o, si no hay, del mismo <b>Estilo propio + Combo</b>.
+        Se compara el <b>% que representa cada insumo en la mezcla total</b> (las cantidades son proporciones de mezcla, no gramos por prenda).
+        Una cobertura baja indica que la mayoría de fórmulas se crean sin receta de Desarrollo.
+    </div>
+
+    <div class="log-kpis">
+        <div class="log-kpi k-azul"><div class="k-tit">Fórmulas con receta</div><div class="k-val" id="kpiFxR">–</div><div class="k-sub" id="kpiFxRSub">–</div></div>
+        <div class="log-kpi k-gris"><div class="k-tit">Recetas con fórmula</div><div class="k-val" id="kpiRxF">–</div><div class="k-sub" id="kpiRxFSub">–</div></div>
+        <div class="log-kpi k-ambar"><div class="k-tit">Desviación promedio</div><div class="k-val" id="kpiDesv">–</div><div class="k-sub">puntos porcentuales por insumo</div></div>
+        <div class="log-kpi k-rojo"><div class="k-tit">Insumos cambiados</div><div class="k-val" id="kpiCamb">–</div><div class="k-sub">agregados o no usados en la fórmula</div></div>
+    </div>
+
+    <div class="log-panel">
+        <div class="log-tabs" id="tabs">
+            <button type="button" class="activo" data-tab="ranking"><i class="fas fa-ranking-star"></i> Ranking por insumo</button>
+            <button type="button" data-tab="detalle"><i class="fas fa-list"></i> Detalle por fórmula</button>
+        </div>
+        <div class="log-tabla-wrap" id="contTabla"><div class="log-cargando"><i class="fas fa-spinner fa-spin"></i> Cargando...</div></div>
+    </div>
+</div>
+
+@section scripts {
+    <script src="~/Scripts/Logistica/Comun.js?v=@DateTime.Now.Ticks"></script>
+    <script src="~/Scripts/Logistica/RecetaVsFormula.js?v=@DateTime.Now.Ticks"></script>
+}

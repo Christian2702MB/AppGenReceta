@@ -1,0 +1,63 @@
+@{
+    ViewBag.Title = "Consumo Real";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<link href="~/Content/Logistica.css?v=@DateTime.Now.Ticks" rel="stylesheet" />
+
+<div class="log-wrap" id="pagConsumo"
+     data-url-datos="@Url.Action("ObtenerConsumoReal", "Logistica")"
+     data-url-excel="@Url.Action("ExportarConsumoReal", "Logistica")">
+
+    <div class="log-head">
+        <div>
+            <h1>Consumo Real</h1>
+            <p>Lo que realmente se consumió en planta: kilos por mes, monto valorizado y gramos de pasta por prenda.</p>
+        </div>
+        <div class="acciones">
+            <a href="@Url.Action("Index", "Logistica")" class="btn btn-log"><i class="fas fa-arrow-left"></i> Regresar</a>
+            <button type="button" id="btnExcel" class="btn btn-log btn-log-excel"><i class="fas fa-file-excel"></i> Exportar Excel</button>
+        </div>
+    </div>
+
+    <div class="log-filtros">
+        <div class="campo"><label for="txtDesde">Desde</label><input type="date" id="txtDesde" class="form-control" /></div>
+        <div class="campo"><label for="txtHasta">Hasta</label><input type="date" id="txtHasta" class="form-control" /></div>
+        <div class="campo" style="min-width:220px;"><label for="txtBuscar">Buscar insumo</label><input type="text" id="txtBuscar" class="form-control" placeholder="Código o descripción..." /></div>
+        <div class="campo" style="min-width:auto;"><button type="button" id="btnCalcular" class="btn btn-log btn-log-primario"><i class="fas fa-magnifying-glass"></i> Consultar</button></div>
+    </div>
+
+    <div class="log-ayuda">
+        <i class="fas fa-circle-info"></i>
+        Se suman los consumos vigentes de Control Operativo (los anulados no cuentan). El monto usa el
+        <b>precio de última compra del ERP</b>. Los gramos por prenda salen de las fórmulas <b>terminadas</b>
+        (consumo real ÷ prendas) y son la base de la proyección del Horizonte.
+    </div>
+
+    <div class="log-kpis">
+        <div class="log-kpi k-azul"><div class="k-tit">Kg producción</div><div class="k-val" id="kpiProd">–</div><div class="k-sub">consumos de NP</div></div>
+        <div class="log-kpi k-gris"><div class="k-tit">Kg desarrollo</div><div class="k-val" id="kpiDes">–</div><div class="k-sub">muestras y pruebas</div></div>
+        <div class="log-kpi k-ambar"><div class="k-tit">Monto consumido</div><div class="k-val" id="kpiMonto">–</div><div class="k-sub">US$, precio de última compra</div></div>
+        <div class="log-kpi k-rojo"><div class="k-tit">Insumos usados</div><div class="k-val" id="kpiIns">–</div><div class="k-sub" id="kpiTop">–</div></div>
+    </div>
+
+    <div class="log-panel">
+        <div class="log-panel-head"><h3><i class="fas fa-chart-column"></i> Evolución mensual</h3><small>barras: kg · línea: monto US$</small></div>
+        <div style="padding:12px 16px; height:320px;"><canvas id="grfMeses"></canvas></div>
+    </div>
+
+    <div class="log-panel">
+        <div class="log-tabs" id="tabs">
+            <button type="button" class="activo" data-tab="insumo"><i class="fas fa-flask"></i> Por insumo</button>
+            <button type="button" data-tab="tecnica"><i class="fas fa-brush"></i> g/prenda por técnica</button>
+            <button type="button" data-tab="cliente"><i class="fas fa-building"></i> g/prenda por cliente</button>
+        </div>
+        <div class="log-tabla-wrap" id="contTabla"><div class="log-cargando"><i class="fas fa-spinner fa-spin"></i> Cargando...</div></div>
+    </div>
+</div>
+
+@section scripts {
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/2.9.4/Chart.min.js"></script>
+    <script src="~/Scripts/Logistica/Comun.js?v=@DateTime.Now.Ticks"></script>
+    <script src="~/Scripts/Logistica/ConsumoReal.js?v=@DateTime.Now.Ticks"></script>
+}

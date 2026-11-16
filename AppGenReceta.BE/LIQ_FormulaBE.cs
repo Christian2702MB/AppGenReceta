@@ -141,5 +141,13 @@ namespace AppGenReceta.BE
         public string Item { get; set; }
         public string Cliente { get; set; }
         public string Estilo { get; set; }
+        /// <summary>Solo para Tipo = REACTIVAR (un combo); en HABILITAR se habilita el NP-Item completo.</summary>
+        public int? IdFormula { get; set; }
+        /// <summary>Combo (REACTIVAR) o combos del NP-Item separados por coma (HABILITAR).</summary>
+        public string Combo { get; set; }
+        /// <summary>HABILITAR = crear recepción en blanco; REACTIVAR = quitar la marca de retiro.</summary>
+        public string Tipo { get; set; }
+        /// <summary>NP secundarias del grupo, separadas por coma (solo informativo).</summary>
+        public string NPsSecundarias { get; set; }
     }
 }

@@ -1,0 +1,136 @@
+@{
+    ViewBag.Title = "Horizonte de Stock";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<link href="~/Content/Logistica.css?v=@DateTime.Now.Ticks" rel="stylesheet" />
+
+<div class="log-wrap" id="pagHorizonte"
+     data-url-datos="@Url.Action("ObtenerHorizonte", "Logistica")"
+     data-url-excel="@Url.Action("ExportarHorizonte", "Logistica")">
+
+    <div class="log-head">
+        <div>
+            <h1>Horizonte de Stock</h1>
+            <p>Demanda proyectada de las NP pendientes del ERP frente al stock, y lo que conviene comprar.</p>
+        </div>
+        <div class="acciones">
+            <a href="@Url.Action("Index", "Logistica")" class="btn btn-log"><i class="fas fa-arrow-left"></i> Regresar</a>
+            <button type="button" id="btnExcel" class="btn btn-log btn-log-excel"><i class="fas fa-file-excel"></i> Exportar Excel</button>
+        </div>
+    </div>
+
+    <div class="log-filtros">
+        <div class="campo">
+            <label>Horizonte</label>
+            <div class="log-segmentado" id="segSemanas">
+                <button type="button" data-v="4">4 semanas</button>
+                <button type="button" data-v="8" class="activo">8 semanas</button>
+                <button type="button" data-v="12">12 semanas</button>
+            </div>
+        </div>
+        <div class="campo">
+            <label>Calcular con stock</label>
+            <div class="log-segmentado" id="segBase">
+                <button type="button" data-v="ERP" class="activo" title="Almacenes del ERP (Parámetros: AlmacenesERP)">ERP</button>
+                <button type="button" data-v="APP" title="Balance de Gestión de Stock del aplicativo">Aplicativo</button>
+            </div>
+        </div>
+        <div class="campo" style="min-width:200px;">
+            <label for="cboCliente">Cliente</label>
+            <select id="cboCliente" class="form-control"><option value="">Todos</option></select>
+        </div>
+        <div class="campo">
+            <label for="cboFamilia">Familia</label>
+            <select id="cboFamilia" class="form-control"><option value="">Todas</option></select>
+        </div>
+        <div class="campo" style="min-width:220px;">
+            <label for="txtBuscar">Buscar insumo</label>
+            <input type="text" id="txtBuscar" class="form-control" placeholder="Código o descripción..." />
+        </div>
+        <div class="campo">
+            <label for="cboEstado">Estado</label>
+            <select id="cboEstado" class="form-control">
+                <option value="">Todos</option>
+                <option value="criticos" selected>Solo con demanda</option>
+                <option value="Comprar ya">Comprar ya</option>
+                <option value="Pronto">Pronto</option>
+                <option value="OK">OK</option>
+                <option value="Sin demanda">Sin demanda</option>
+            </select>
+        </div>
+        <div class="campo" style="min-width:auto;">
+            <button type="button" id="btnCalcular" class="btn btn-log btn-log-primario"><i class="fas fa-calculator"></i> Calcular</button>
+        </div>
+    </div>
+
+    <div class="log-ayuda">
+        <i class="fas fa-circle-info"></i>
+        <b>Cómo se calcula:</b> cada NP pendiente se estampa <span id="lblAntic">unos días</span> antes de su despacho.
+        Su consumo se estima con el <b>consumo real por prenda</b> de su estilo (confianza <span class="confianza conf-alta">Alta</span>)
+        o con la receta de Desarrollo y el promedio de su técnica (<span class="confianza conf-media">Media</span>).
+        <b>Comprar ya</b>: el stock se acaba antes de que llegue una compra (plazo de reposición).
+        <b>Pronto</b>: se acaba dentro del plazo + stock de seguridad + 2 semanas.
+        Haga clic en una fila para ver las NP que generan la demanda.
+    </div>
+
+    <div class="log-kpis">
+        <div class="log-kpi k-rojo clicable" data-filtro="Comprar ya" title="Ver solo estos insumos">
+            <div class="k-tit"><i class="fas fa-circle-exclamation"></i> Comprar ya</div>
+            <div class="k-val" id="kpiComprar">–</div>
+            <div class="k-sub">insumos se agotan antes de reponerse</div>
+        </div>
+        <div class="log-kpi k-ambar clicable" data-filtro="Pronto" title="Ver solo estos insumos">
+            <div class="k-tit"><i class="fas fa-clock"></i> Comprar pronto</div>
+            <div class="k-val" id="kpiPronto">–</div>
+            <div class="k-sub">insumos con cobertura ajustada</div>
+        </div>
+        <div class="log-kpi k-azul">
+            <div class="k-tit"><i class="fas fa-sack-dollar"></i> Monto sugerido</div>
+            <div class="k-val" id="kpiMonto">–</div>
+            <div class="k-sub">precio de última compra (US$)</div>
+        </div>
+        <div class="log-kpi k-gris clicable" id="kpiCobertura" title="Ver NP sin receta">
+            <div class="k-tit"><i class="fas fa-clipboard-list"></i> NP proyectadas</div>
+            <div class="k-val" id="kpiNP">–</div>
+            <div class="k-sub" id="kpiNPSub">–</div>
+        </div>
+    </div>
+
+    <div class="log-panel">
+        <div class="log-panel-head">
+            <h3><i class="fas fa-table"></i> Insumos <small id="lblConteo"></small></h3>
+            <small id="lblCalculo"></small>
+        </div>
+        <div class="log-tabla-wrap" id="contTabla">
+            <div class="log-cargando"><i class="fas fa-spinner fa-spin"></i> Calculando horizonte...</div>
+        </div>
+    </div>
+
+    <div class="log-panel" id="panelNoEstimables">
+        <div class="log-panel-head">
+            <h3><i class="fas fa-circle-question"></i> NP pendientes sin receta ni fórmula <small>(su demanda no se puede estimar)</small></h3>
+            <button type="button" class="btn btn-log btn-sm" id="btnVerNoEst"><i class="fas fa-eye"></i> Mostrar</button>
+        </div>
+        <div id="contNoEst" style="display:none;"></div>
+    </div>
+</div>
+
+<!-- Detalle de NP de un insumo -->
+<div class="modal fade" id="mdlDetalle" tabindex="-1" role="dialog">
+    <div class="modal-dialog modal-lg" role="document" style="width:95%; max-width:1100px;">
+        <div class="modal-content" style="border-radius:12px;">
+            <div class="modal-header" style="background:#002D72; color:#fff; border-radius:12px 12px 0 0;">
+                <button type="button" class="close" data-dismiss="modal" style="color:#fff; opacity:1;">&times;</button>
+                <h4 class="modal-title" id="mdlTitulo"></h4>
+            </div>
+            <div class="modal-body" id="mdlCuerpo" style="max-height:70vh; overflow:auto;"></div>
+        </div>
+    </div>
+</div>
+
+@section scripts {
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="~/Scripts/Logistica/Comun.js?v=@DateTime.Now.Ticks"></script>
+    <script src="~/Scripts/Logistica/Horizonte.js?v=@DateTime.Now.Ticks"></script>
+}

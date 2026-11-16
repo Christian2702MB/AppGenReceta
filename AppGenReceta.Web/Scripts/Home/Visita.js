@@ -491,9 +491,21 @@ function autocompletarCabeceraDesdeEstilo(estiloBuscado, esPropio) {
 }
 // -----------------------------------------------------
 
+// Devuelve el valor de 'campo' si todos los estilos del item comparten el mismo (y no está vacío);
+// null si hay más de un valor distinto o ninguno.
+function valorUnicoEstilo(estilos, campo) {
+    var valores = [];
+    $.each(estilos || [], function (i, e) {
+        var v = e && e[campo] ? String(e[campo]).trim() : '';
+        if (v && $.inArray(v, valores) === -1) valores.push(v);
+    });
+    return valores.length === 1 ? valores[0] : null;
+}
+
 // ── MODO BÚSQUEDA POR ITEM: AutoRelleno de Cabecera ──────────────────────────
 function autocompletarCabeceraDesdeItem(itemSeleccionado) {
     if (!itemSeleccionado) return;
+    $('#hintComboEspecial').hide();
 
     $.ajax({
         url: '/Home/BuscarDatosPorItem',
@@ -564,6 +576,15 @@ function autocompletarCabeceraDesdeItem(itemSeleccionado) {
                     $('#txtEstiloPropio').append(optionEstiloPropio);
                 });
                 
+                // Si el item trae un único Estilo Cliente (o un único Estilo Propio) se carga por defecto;
+                // si trae más de uno, queda sin seleccionar para que el usuario elija.
+                // Solo se asigna el valor y se refresca Select2 ('change.select2'), sin disparar los
+                // eventos de sincronización Cliente <-> Propio.
+                var estiloClienteUnico = valorUnicoEstilo(data.Estilos, 'CodEstiloCliente');
+                var estiloPropioUnico = valorUnicoEstilo(data.Estilos, 'CodEstiloPropio');
+                if (estiloClienteUnico) $('#txtEstilo').val(estiloClienteUnico);
+                if (estiloPropioUnico) $('#txtEstiloPropio').val(estiloPropioUnico);
+
                 // Activar si hay datos
                 $('#txtEstilo').prop('disabled', false).trigger('change.select2');
                 $('#txtEstiloPropio').prop('disabled', false).trigger('change.select2');
@@ -573,20 +594,26 @@ function autocompletarCabeceraDesdeItem(itemSeleccionado) {
                 $('#txtEstiloPropio').prop('disabled', true).trigger('change.select2');
             }
 
+            var tieneCombos = data.Combos && data.Combos.length > 0;
+            // Cliente especial (AGR_ClientesEspecialesCombo) sin presentaciones en el ERP:
+            // el combo llega vacío (sin respaldo de combinaciones de arte) y se escribe a mano.
+            var comboLibre = !!data.ClienteEspecial && !tieneCombos;
+            $('#hintComboEspecial').toggle(comboLibre);
+
             // Re-configurar Select2 para txtCombo dinámicamente según la regla de negocio:
             // Si trae estilos (tieneEstilos = true), NO es modificable libremente (tags: false).
             // Si NO trae estilos (tieneEstilos = false), SÍ es modificable libremente (tags: true).
+            // Excepción: cliente especial sin combos en el ERP (comboLibre): también se puede escribir.
             if ($('#txtCombo').hasClass("select2-hidden-accessible")) {
                 $('#txtCombo').select2('destroy');
             }
             $('#txtCombo').select2({
-                placeholder: "Seleccione o escriba...",
+                placeholder: comboLibre ? "Escriba el combo..." : "Seleccione o escriba...",
                 allowClear: true,
                 width: '100%',
-                tags: !tieneEstilos
+                tags: !tieneEstilos || comboLibre
             });
 
-            var tieneCombos = data.Combos && data.Combos.length > 0;
             if (tieneCombos) {
                 $.each(data.Combos, function (index, item) {
                     $('#txtCombo').append(new Option(item, item, false, false));
@@ -599,10 +626,12 @@ function autocompletarCabeceraDesdeItem(itemSeleccionado) {
             }
 
             Swal.fire({
-                icon: 'success',
+                icon: comboLibre ? 'info' : 'success',
                 title: 'Item encontrado',
-                text: 'Se han auto-rellenado los datos de la cabecera.',
-                timer: 2000,
+                text: comboLibre
+                    ? 'Se han auto-rellenado los datos de la cabecera. El estilo no tiene presentaciones en el ERP: escriba el combo.'
+                    : 'Se han auto-rellenado los datos de la cabecera.',
+                timer: comboLibre ? 4000 : 2000,
                 showConfirmButton: false
             });
         },

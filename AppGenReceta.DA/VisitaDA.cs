@@ -952,6 +952,187 @@ namespace AppGenReceta.DA
             return lstItems;
         }
 
+        /// <summary>
+        /// Recetas con las NP candidatas del ERP (mismo Estilo Propio y Combo), para comparar y aprobar.
+        /// </summary>
+        public List<RecetaCandidataNPBE> ListarCandidatasNPRecetas(DateTime? fechaInicio, DateTime? fechaFin)
+        {
+            var recetas = new List<RecetaCandidataNPBE>();
+            var indice = new Dictionary<int, RecetaCandidataNPBE>();
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.AGR_SP_CandidatasNPReceta", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.CommandTimeout = 120;
+                cmd.Parameters.AddWithValue("@FechaInicio", fechaInicio.HasValue ? (object)fechaInicio.Value : DBNull.Value);
+                cmd.Parameters.AddWithValue("@FechaFin", fechaFin.HasValue ? (object)fechaFin.Value : DBNull.Value);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    // Columnas nuevas del SP: se toleran versiones anteriores hasta que se vuelva a ejecutar el script
+                    var columnas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < dr.FieldCount; i++) columnas.Add(dr.GetName(i));
+                    bool tieneVersion = columnas.Contains("Version");
+                    bool tieneGrupo = columnas.Contains("EnGrupo");
+
+                    while (dr.Read())
+                    {
+                        int id = Convert.ToInt32(dr["IdRecetas"]);
+                        RecetaCandidataNPBE receta;
+                        if (!indice.TryGetValue(id, out receta))
+                        {
+                            receta = new RecetaCandidataNPBE
+                            {
+                                IdRecetas = id,
+                                NP = dr["NP"].ToString().Trim(),
+                                Prendas = dr["Prendas"].ToString().Trim(),
+                                Cliente = dr["Cliente"].ToString(),
+                                Temporada = dr["Temporada"].ToString(),
+                                Estilo = dr["Estilo"].ToString(),
+                                EstiloPropio = dr["EstiloPropio"].ToString(),
+                                Combo = dr["Combo"].ToString(),
+                                Item = dr["Item"].ToString(),
+                                FechaRegistro = dr["FechaRegistro"] != DBNull.Value ? Convert.ToDateTime(dr["FechaRegistro"]).ToString("dd/MM/yyyy") : "",
+                                Cerrada = dr["Cerrada"] != DBNull.Value && Convert.ToBoolean(dr["Cerrada"])
+                            };
+                            indice.Add(id, receta);
+                            recetas.Add(receta);
+                        }
+
+                        if (dr["NPCandidata"] != DBNull.Value)
+                        {
+                            string np = dr["NPCandidata"].ToString().Trim();
+                            if (!receta.Candidatas.Exists(c => c.NP == np))
+                            {
+                                receta.Candidatas.Add(new NPCandidataBE
+                                {
+                                    NP = np,
+                                    // Tolera la versión anterior del SP (sin columna Version) hasta que se vuelva a ejecutar el script
+                                    Version = tieneVersion && dr["Version"] != DBNull.Value ? dr["Version"].ToString() : "",
+                                    PrendasCombo = dr["PrendasCombo"] != DBNull.Value ? Convert.ToInt32(dr["PrendasCombo"]) : 0,
+                                    PrendasTotalNP = dr["PrendasTotalNP"] != DBNull.Value ? Convert.ToDecimal(dr["PrendasTotalNP"]) : 0,
+                                    FechaNP = dr["FechaNP"] != DBNull.Value ? Convert.ToDateTime(dr["FechaNP"]).ToString("dd/MM/yyyy") : "",
+                                    TieneItem = dr["TieneItem"] != DBNull.Value && Convert.ToBoolean(dr["TieneItem"]),
+                                    EnGrupo = tieneGrupo && dr["EnGrupo"] != DBNull.Value && Convert.ToBoolean(dr["EnGrupo"]),
+                                    EsPrincipalGrupo = tieneGrupo && dr["EsPrincipalGrupo"] != DBNull.Value && Convert.ToBoolean(dr["EsPrincipalGrupo"]),
+                                    FormulaPropia = tieneGrupo && dr["FormulaPropia"] != DBNull.Value ? (int?)Convert.ToInt32(dr["FormulaPropia"]) : null
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            return recetas;
+        }
+
+        /// <summary>
+        /// Aprueba la NP de una receta. El SP valida la NP contra el ERP y recalcula las prendas del combo.
+        /// </summary>
+        public ResultadoOperacionBE ActualizarNPPrendasReceta(int idRecetas, string np, string usuario)
+        {
+            var resultado = new ResultadoOperacionBE { Exito = false, Mensaje = "No se pudo actualizar la receta." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.AGR_SP_ActualizarNPPrendasReceta", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdRecetas", idRecetas);
+                cmd.Parameters.AddWithValue("@NP", np ?? "");
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                        resultado.Valor = dr["Prendas"] != DBNull.Value ? dr["Prendas"].ToString() : null;
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
+        /// Guarda el grupo de NP de una receta (principal + secundarias). El SP valida contra el ERP,
+        /// rechaza secundarias con fórmula propia y deja en la receta la principal y la suma de prendas.
+        /// </summary>
+        public ResultadoOperacionBE GuardarGrupoNPReceta(int idRecetas, string npPrincipal, IEnumerable<string> secundarias, string usuario)
+        {
+            var resultado = new ResultadoOperacionBE { Exito = false, Mensaje = "No se pudo guardar el grupo." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.AGR_SP_GuardarGrupoNPReceta", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdRecetas", idRecetas);
+                cmd.Parameters.AddWithValue("@NPPrincipal", npPrincipal ?? "");
+                cmd.Parameters.AddWithValue("@NPsSecundarias", secundarias != null ? string.Join(",", secundarias) : "");
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                        resultado.Valor = dr["Prendas"] != DBNull.Value ? dr["Prendas"].ToString() : null;
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
+        /// Grupos de NP aprobados (AGR_RecetasNP) de las recetas indicadas. Solo recetas con más de una NP.
+        /// Si la tabla aún no existe, devuelve un diccionario vacío.
+        /// </summary>
+        public Dictionary<int, List<NPGrupoBE>> ObtenerGruposNPRecetas(IEnumerable<int> idsRecetas)
+        {
+            var resultado = new Dictionary<int, List<NPGrupoBE>>();
+            string ids = string.Join(",", idsRecetas);
+            if (string.IsNullOrEmpty(ids)) return resultado;
+
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                string sql = @"
+                    IF OBJECT_ID('dbo.AGR_RecetasNP', 'U') IS NOT NULL
+                        SELECT G.IdRecetas, G.NP, G.EsPrincipal, G.Version, G.PrendasCombo
+                        FROM dbo.AGR_RecetasNP G
+                        WHERE G.Activo = 1
+                          AND ',' + @Ids + ',' LIKE '%,' + CAST(G.IdRecetas AS VARCHAR(20)) + ',%'
+                          AND G.IdRecetas IN (SELECT IdRecetas FROM dbo.AGR_RecetasNP WHERE Activo = 1 GROUP BY IdRecetas HAVING COUNT(*) > 1)
+                        ORDER BY G.IdRecetas, G.EsPrincipal DESC, G.PrendasCombo DESC;";
+                using (SqlCommand cmd = new SqlCommand(sql, cnx))
+                {
+                    cmd.Parameters.AddWithValue("@Ids", ids);
+                    cnx.Open();
+                    using (SqlDataReader dr = cmd.ExecuteReader())
+                    {
+                        while (dr.Read())
+                        {
+                            int id = Convert.ToInt32(dr["IdRecetas"]);
+                            List<NPGrupoBE> grupo;
+                            if (!resultado.TryGetValue(id, out grupo))
+                            {
+                                grupo = new List<NPGrupoBE>();
+                                resultado.Add(id, grupo);
+                            }
+                            grupo.Add(new NPGrupoBE
+                            {
+                                NP = dr["NP"].ToString(),
+                                EsPrincipal = Convert.ToBoolean(dr["EsPrincipal"]),
+                                Version = dr["Version"] != DBNull.Value ? dr["Version"].ToString() : "",
+                                Prendas = Convert.ToInt32(dr["PrendasCombo"])
+                            });
+                        }
+                    }
+                }
+            }
+            return resultado;
+        }
+
         public List<UsuarioBE> ListarUsuariosRoles()
         {
             List<UsuarioBE> lista = new List<UsuarioBE>();
@@ -1163,8 +1344,15 @@ namespace AppGenReceta.DA
                     }
 
                     // Búsqueda de respaldo (Fallback) para Combo
-                    // Si el SP no trajo ningún combo, se busca en LG_ITEMCOMB
+                    // Si el SP no trajo ningún combo, se busca en LG_ITEMCOMB,
+                    // salvo que el cliente del item esté en AGR_ClientesEspecialesCombo:
+                    // en ese caso el combo queda vacío y el usuario lo escribe a mano.
                     if (resultadoCompleto.Combos.Count == 0 && !string.IsNullOrEmpty(itemBusqueda))
+                    {
+                        resultadoCompleto.ClienteEspecial = EsClienteEspecialCombo(cnx, itemBusqueda);
+                    }
+
+                    if (resultadoCompleto.Combos.Count == 0 && !resultadoCompleto.ClienteEspecial && !string.IsNullOrEmpty(itemBusqueda))
                     {
                         string queryCombo = "SELECT LTRIM(RTRIM(REPLACE(REPLACE(a.Des_Comb, '-', ''), '''', ''))) AS Des_Comb FROM LG_ITEMCOMB a WHERE a.Cod_Item = @ItemBusq";
                         using (SqlCommand cmdCombo = new SqlCommand(queryCombo, cnx))
@@ -1187,6 +1375,35 @@ namespace AppGenReceta.DA
             }
             catch (Exception ex) { throw ex; }
             return resultadoCompleto;
+        }
+
+        /// <summary>
+        /// ¿El cliente del item está en AGR_ClientesEspecialesCombo (Activo = 1)?
+        /// Tolera que la tabla aún no exista (despliegue sin el script): devuelve false y todo queda como antes.
+        /// </summary>
+        private static bool EsClienteEspecialCombo(SqlConnection cnx, string item)
+        {
+            const string sql = @"
+                IF OBJECT_ID('dbo.AGR_ClientesEspecialesCombo', 'U') IS NOT NULL
+                    SELECT COUNT(*)
+                    FROM dbo.AGR_ClientesEspecialesCombo E
+                    WHERE E.Activo = 1
+                      AND E.CodCliente IN (SELECT LTRIM(RTRIM(A.Cod_Cliente)) FROM LG_ITEMTEMCLI A WHERE A.Cod_Item = @Item)
+                ELSE
+                    SELECT 0";
+            try
+            {
+                using (SqlCommand cmd = new SqlCommand(sql, cnx))
+                {
+                    cmd.Parameters.Add("@Item", SqlDbType.VarChar, 20).Value = item.Trim();
+                    return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+                }
+            }
+            catch (SqlException)
+            {
+                // Si no se puede consultar la lista, se conserva el comportamiento anterior (con respaldo)
+                return false;
+            }
         }
 
         public List<VisitaBE> ListarRecetasEliminadas(string fechaInicio, string fechaFin)

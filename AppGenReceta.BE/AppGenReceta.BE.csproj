@@ -62,6 +62,7 @@
     <Compile Include="LIQ_FormulaBE.cs" />
     <Compile Include="LIQ_StockReqBE.cs" />
     <Compile Include="LIQ_OperacionBE.cs" />
+    <Compile Include="LogisticaBE.cs" />
     <Compile Include="LIQ_AuditoriaDevolucionBE.cs" />
     <Compile Include="LIQ_AuditoriaAnulacionBE.cs" />
   </ItemGroup>

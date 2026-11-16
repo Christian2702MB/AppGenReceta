@@ -203,6 +203,8 @@ namespace AppGenReceta.BE
         public List<ItemDatoBE> Cabecera { get; set; }
         public List<EstiloBE> Estilos { get; set; }
         public List<string> Combos { get; set; }
+        /// <summary>Cliente de AGR_ClientesEspecialesCombo sin combos en el ERP: no se usa el respaldo y el combo se escribe a mano.</summary>
+        public bool ClienteEspecial { get; set; }
 
         public ItemDatoCompletoBE()
         {
@@ -210,5 +212,63 @@ namespace AppGenReceta.BE
             Estilos = new List<EstiloBE>();
             Combos = new List<string>();
         }
+    }
+
+    /// <summary>
+    /// Receta con sus NP candidatas del ERP (pantalla Sincronizar NP / Prendas).
+    /// </summary>
+    public class RecetaCandidataNPBE
+    {
+        public int IdRecetas { get; set; }
+        public string NP { get; set; }
+        public string Prendas { get; set; }
+        public string Cliente { get; set; }
+        public string Temporada { get; set; }
+        public string Estilo { get; set; }
+        public string EstiloPropio { get; set; }
+        public string Combo { get; set; }
+        public string Item { get; set; }
+        public string FechaRegistro { get; set; }
+        public bool Cerrada { get; set; }
+        public List<NPCandidataBE> Candidatas { get; set; }
+
+        public RecetaCandidataNPBE()
+        {
+            Candidatas = new List<NPCandidataBE>();
+        }
+    }
+
+    public class NPCandidataBE
+    {
+        public string NP { get; set; }
+        /// <summary>COD_VERSION del ERP: M = muestra, C = counter, P = producción.</summary>
+        public string Version { get; set; }
+        public int PrendasCombo { get; set; }
+        public decimal PrendasTotalNP { get; set; }
+        public string FechaNP { get; set; }
+        public bool TieneItem { get; set; }
+        /// <summary>Ya forma parte del grupo aprobado de la receta.</summary>
+        public bool EnGrupo { get; set; }
+        public bool EsPrincipalGrupo { get; set; }
+        /// <summary>IdFormula si la NP tiene fórmula propia (no puede ser secundaria).</summary>
+        public int? FormulaPropia { get; set; }
+    }
+
+    /// <summary>
+    /// NP de un grupo (principal + secundarias) de una receta o una fórmula.
+    /// </summary>
+    public class NPGrupoBE
+    {
+        public string NP { get; set; }
+        public bool EsPrincipal { get; set; }
+        public string Version { get; set; }
+        public int Prendas { get; set; }
+    }
+
+    public class ResultadoOperacionBE
+    {
+        public bool Exito { get; set; }
+        public string Mensaje { get; set; }
+        public string Valor { get; set; }
     }
 }

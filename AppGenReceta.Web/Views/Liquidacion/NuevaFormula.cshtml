@@ -2,6 +2,15 @@
 @{
     ViewBag.Title = "Fórmula desde Receta";
     Layout = "~/Views/Shared/_Layout.cshtml";
+    var gruposNP = ViewBag.GruposNP as Dictionary<int, List<AppGenReceta.BE.NPGrupoBE>>
+                   ?? new Dictionary<int, List<AppGenReceta.BE.NPGrupoBE>>();
+}
+@functions {
+    // Grupo de NP como cadena "NP|Prendas|Version|P;..." para el componente GrupoNP.js
+    string CadenaGrupo(List<AppGenReceta.BE.NPGrupoBE> grupo)
+    {
+        return string.Join(";", grupo.Select(g => g.NP + "|" + g.Prendas + "|" + g.Version + "|" + (g.EsPrincipal ? "P" : "")));
+    }
 }
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -318,9 +327,15 @@
                                 <td class="text-center">@item.Combo</td>
                                 <td class="text-center">@item.Item</td>
                                 <td class="text-center">@item.Ubicacion</td>
-                                <td class="text-center font-weight-bold">@item.NP</td>
+                                <td class="text-center font-weight-bold" style="white-space: nowrap;">
+                                    @item.NP
+                                    @if (gruposNP.ContainsKey(item.IdRecetas))
+                                    {
+                                        <span class="gnp-slot" id="gnp-receta-@item.IdRecetas" data-gnp="@CadenaGrupo(gruposNP[item.IdRecetas])"></span>
+                                    }
+                                </td>
                                 <td class="text-center">
-                                    <button class="btn-formular" onclick="previsualizarReceta(@item.IdRecetas)">
+                                    <button class="btn-formular" data-gnp="@(gruposNP.ContainsKey(item.IdRecetas) ? CadenaGrupo(gruposNP[item.IdRecetas]) : "")" onclick="previsualizarReceta(@item.IdRecetas, this)">
                                         <i class="fas fa-flask mr-1"></i> Extraer Componentes
                                     </button>
                                 </td>
@@ -371,7 +386,14 @@
 
 @section scripts {
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="@Url.Content("~/Scripts/Liquidacion/GrupoNP.js")?v=@DateTime.Now.Ticks"></script>
+    <style>
+        .gnp-aviso { margin: 18px 0 6px; padding: 12px 14px; border-radius: 10px; background: #f5f8fd; border: 1px solid #c7d4ea; border-left: 5px solid #002D72; }
+        .gnp-aviso-titulo { font-weight: 800; color: #002D72; margin-bottom: 8px; }
+        .gnp-aviso small { display: block; margin-top: 6px; color: #64748b; }
+    </style>
     <script>
+        $(function () { GrupoNP.init('#tblRecetas'); });
         var idRecetaSeleccionada = 0;
         var recetaSeleccionadaData = null;
 
@@ -395,9 +417,12 @@
         }
 
         // ── Previsualizar receta (cargar modal con detalle) ──
-        function previsualizarReceta(idReceta) {
+        var grupoSeleccionado = [];
+
+        function previsualizarReceta(idReceta, boton) {
             idRecetaSeleccionada = idReceta;
             recetaSeleccionadaData = null;
+            grupoSeleccionado = GrupoNP.parse($(boton).attr('data-gnp'));
             Swal.fire({ title: 'Cargando receta...', didOpen: function () { Swal.showLoading(); } });
 
             $.get("@Url.Action("ObtenerRecetaPreview", "Liquidacion")", { id: idReceta }, function (res) {
@@ -438,6 +463,15 @@
             html += campoPreview('NP - MV', data.NP);
             html += campoPreview('Prendas', data.PrendasReq);
             html += '</div>';
+
+            // Grupo de NP: la fórmula aplicará a todas (principal + secundarias)
+            if (grupoSeleccionado.length > 1) {
+                html += '<div class="gnp-aviso">' +
+                    '<div class="gnp-aviso-titulo"><i class="fas fa-layer-group"></i> Esta fórmula aplicará a ' + grupoSeleccionado.length + ' NP</div>' +
+                    '<div>' + GrupoNP.chipsHtml(grupoSeleccionado) + '</div>' +
+                    '<small>El requerido se calcula con el total de prendas del grupo. Las recepciones de cualquiera de estas NP suman a la misma liquidación.</small>' +
+                    '</div>';
+            }
 
             // Colores e Insumos
             if (data.Colores && data.Colores.length > 0) {

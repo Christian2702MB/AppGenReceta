@@ -49,7 +49,7 @@ function cargarTabla() {
 
     $('#tblRequerimientos').DataTable({
         "language": {
-            "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json"
+            "url": "https://cdn.jsdelivr.net/npm/datatables.net-plugins@1.13.6/i18n/es-ES.json"
         },
         "order": [[0, "desc"]],
         "pageLength": 25,
@@ -144,6 +144,7 @@ function abrirVistaPrevia(numReq, codOP, motivo, observaciones) {
                 }
 
                 $('#modalVistaPrevia').modal('show');
+                mostrarAvisoGrupoNP(codOP);
             } else {
                 Swal.fire('Error', res.message || 'Ocurrió un error al cargar el detalle.', 'error');
             }
@@ -151,6 +152,20 @@ function abrirVistaPrevia(numReq, codOP, motivo, observaciones) {
         error: function () {
             Swal.fire('Error', 'Error de conexión con el servidor.', 'error');
         }
+    });
+}
+
+// Si la NP es secundaria de un grupo, avisar que el insumo se suma a la liquidación de la NP principal
+function mostrarAvisoGrupoNP(codOP) {
+    $('#avisoGrupoNP').remove();
+    $.get('/Liquidacion/ObtenerGrupoDeNP', { np: codOP }, function (res) {
+        if (!res || !res.success || !res.principal) return;
+        var $aviso = $('<div id="avisoGrupoNP" class="alert alert-info" style="border-radius:8px; font-size:13px; margin-bottom:12px;"></div>');
+        $aviso.append('<i class="fas fa-layer-group"></i> ');
+        $aviso.append($('<span></span>').text('La NP ' + codOP + ' pertenece al grupo de '));
+        $aviso.append($('<b></b>').text(res.principal));
+        $aviso.append($('<span></span>').text('. El insumo recibido se sumará a esa liquidación.'));
+        $('#tblDetalleReq').closest('.table-responsive, table').first().before($aviso);
     });
 }
 

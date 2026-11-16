@@ -245,6 +245,54 @@ namespace AppGenReceta.BL
             return new VisitaDA().ListarTemporadaPorCliente(cliente);
         }
 
+        public List<RecetaCandidataNPBE> ListarCandidatasNPRecetas(DateTime? fechaInicio, DateTime? fechaFin)
+        {
+            try
+            {
+                return new VisitaDA().ListarCandidatasNPRecetas(fechaInicio, fechaFin);
+            }
+            catch (Exception ex)
+            {
+                throw ex;
+            }
+        }
+
+        public ResultadoOperacionBE ActualizarNPPrendasReceta(int idRecetas, string np, string usuario)
+        {
+            try
+            {
+                return new VisitaDA().ActualizarNPPrendasReceta(idRecetas, np, usuario);
+            }
+            catch (Exception ex)
+            {
+                throw ex;
+            }
+        }
+
+        public ResultadoOperacionBE GuardarGrupoNPReceta(int idRecetas, string npPrincipal, IEnumerable<string> secundarias, string usuario)
+        {
+            try
+            {
+                return new VisitaDA().GuardarGrupoNPReceta(idRecetas, npPrincipal, secundarias, usuario);
+            }
+            catch (Exception ex)
+            {
+                throw ex;
+            }
+        }
+
+        public Dictionary<int, List<NPGrupoBE>> ObtenerGruposNPRecetas(IEnumerable<int> idsRecetas)
+        {
+            try
+            {
+                return new VisitaDA().ObtenerGruposNPRecetas(idsRecetas);
+            }
+            catch (Exception ex)
+            {
+                throw ex;
+            }
+        }
+
         public List<UsuarioBE> ListarUsuariosRoles()
         {
             try
