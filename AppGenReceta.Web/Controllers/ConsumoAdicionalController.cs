@@ -45,7 +45,7 @@ namespace AppGenReceta.Web.Controllers
                         if (DateTime.TryParse(desde, out dtDesde)) strDesde = dtDesde.ToString("dd/MM/yyyy");
                         else strDesde = desde;
                     }
-                    else strDesde = DateTime.Now.AddMonths(-1).ToString("dd/MM/yyyy");
+                    else strDesde = DateTime.Now.AddMonths(-3).ToString("dd/MM/yyyy");
 
                     if (!string.IsNullOrEmpty(hasta))
                     {

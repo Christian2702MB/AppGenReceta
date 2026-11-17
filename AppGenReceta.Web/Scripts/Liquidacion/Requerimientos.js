@@ -1,11 +1,11 @@
 $(document).ready(function () {
-    // Inicializar Fechas por defecto (hace un mes y hoy)
+    // Inicializar Fechas por defecto (hace tres meses y hoy)
     let hoy = new Date();
-    let unMesAntes = new Date();
-    unMesAntes.setMonth(hoy.getMonth() - 1);
+    let tresMesesAntes = new Date();
+    tresMesesAntes.setMonth(hoy.getMonth() - 3);
 
     if (!$('#txtDesde').val()) {
-        $('#txtDesde').val(unMesAntes.toISOString().split('T')[0]);
+        $('#txtDesde').val(tresMesesAntes.toISOString().split('T')[0]);
     }
     if (!$('#txtHasta').val()) {
         $('#txtHasta').val(hoy.toISOString().split('T')[0]);

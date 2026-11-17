@@ -26,7 +26,7 @@ namespace AppGenReceta.Web.Controllers
 
             try
             {
-                if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-1).ToString("yyyy-MM-dd");
+                if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-3).ToString("yyyy-MM-dd");
                 if (string.IsNullOrEmpty(end)) end = DateTime.Now.ToString("yyyy-MM-dd");
 
                 ViewBag.FechaInicio = start;

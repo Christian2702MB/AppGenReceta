@@ -99,8 +99,8 @@ namespace AppGenReceta.Web.Controllers
                 ViewBag.Usuario = Session["NombreUsuario"];
                 ViewBag.Correo = Session["CorreoUsuario"];
 
-                // Fechas por defecto: último mes
-                if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-1).ToString("yyyy-MM-dd");
+                // Fechas por defecto: últimos 3 meses
+                if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-3).ToString("yyyy-MM-dd");
                 if (string.IsNullOrEmpty(end)) end = DateTime.Now.ToString("yyyy-MM-dd");
 
                 ViewBag.FechaInicio = start;
@@ -994,8 +994,8 @@ namespace AppGenReceta.Web.Controllers
                 ViewBag.Usuario = Session["NombreUsuario"];
                 ViewBag.Correo = Session["CorreoUsuario"];
 
-                // Fechas por defecto: un mes atrás hasta hoy
-                if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-1).ToString("yyyy-MM-dd");
+                // Fechas por defecto: tres meses atrás hasta hoy
+                if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-3).ToString("yyyy-MM-dd");
                 if (string.IsNullOrEmpty(end)) end = DateTime.Now.ToString("yyyy-MM-dd");
 
                 ViewBag.FechaInicio = start;
@@ -1055,7 +1055,7 @@ namespace AppGenReceta.Web.Controllers
                     else 
                         strDesde = desde;
                 }
-                else strDesde = DateTime.Now.AddMonths(-1).ToString("dd/MM/yyyy");
+                else strDesde = DateTime.Now.AddMonths(-3).ToString("dd/MM/yyyy");
 
                 if (!string.IsNullOrEmpty(hasta))
                 {
