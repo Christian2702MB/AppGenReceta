@@ -8,7 +8,7 @@
     string rolActual = Session["RolUsuario"] != null ? Session["RolUsuario"].ToString() : "Visualizador";
 }
 
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+<link rel="stylesheet" href="@Url.Content("~/Content/lib/fontawesome-6.0.0/css/all.min.css")">
 
 <style>
     /* Estilo para los botones de acción en la cabecera */
@@ -252,6 +252,13 @@
         75% { transform: rotate(-10deg); }
     }
 
+    /* Búsqueda global: las fechas quedan atenuadas mientras hay texto y la barra resume qué se está viendo */
+    .fecha-inactiva { opacity: 0.45; transition: opacity 0.2s; }
+    .barra-resultados { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 10px; font-size: 13px; color: #475569; }
+    .chip-filtro { display: inline-flex; align-items: center; gap: 6px; background: #e0f2fe; color: #0369a1; border-radius: 999px; padding: 3px 12px; font-weight: 600; }
+    .chip-filtro a { color: #0369a1; margin-left: 4px; }
+    .chip-filtro a:hover { color: #dc2626; }
+
     /* Animación Botón Filtrar */
     .btn-filter-modern {
         height: 38px; 
@@ -331,6 +338,223 @@
     }
 </style>
 
+<style>
+    /* =====================================================================
+       Rediseño del listado de recetas: filtros, tabla, etiquetas, acciones y paginador
+       ===================================================================== */
+
+    /* ---- Ancho de la página ----
+       El layout fija .container a 1170 px (Bootstrap 3) y la tabla de 7 columnas no cabe sin scroll horizontal.
+       Solo en esta pantalla (el estilo vive en esta vista) el contenedor usa el ancho disponible hasta 1600 px. */
+    @@media (min-width: 1200px) {
+        .container.main-container { width: auto; max-width: 1600px; padding-left: 24px; padding-right: 24px; }
+    }
+
+    /* ---- Panel de filtros ---- */
+    .filtros-card {
+        position: relative;
+        overflow: hidden;
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 20px 22px 16px;
+        margin-bottom: 18px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 12px 28px -16px rgba(15, 23, 42, 0.18);
+    }
+    .filtros-card::before {
+        content: "";
+        position: absolute; left: 0; top: 0; right: 0; height: 3px;
+        background: linear-gradient(90deg, var(--hialpesa-blue), #0ea5e9);
+    }
+    .filtros-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+    .campo { display: flex; flex-direction: column; flex: 1; min-width: 150px; }
+    .campo-busqueda { flex: 3; min-width: 260px; }
+    .campo-boton { flex: 0 0 auto; min-width: 0; margin-top: 22px; }
+    .campo label {
+        font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.06em;
+        text-transform: uppercase; color: #64748b; margin: 0 0 6px;
+    }
+    .campo label i { margin-right: 5px; color: #94a3b8; }
+    .ayuda-campo { margin-top: 6px; font-size: 12px; color: #64748b; }
+
+    .input-icono { position: relative; }
+    .input-icono > .icono-busqueda {
+        position: absolute; left: 15px; top: 50%; transform: translateY(-50%);
+        color: #94a3b8; pointer-events: none;
+    }
+    .input-icono input,
+    .campo-fecha input[type="date"] {
+        width: 100%; height: 42px; border: 1px solid #cbd5e1; border-radius: 10px;
+        font-size: 14px; color: #0f172a; background: #f8fafc; outline: none;
+        transition: border-color .15s, box-shadow .15s, background .15s;
+    }
+    .input-icono input { padding: 0 42px 0 42px; }
+    .campo-fecha input[type="date"] { padding: 0 12px; }
+    .input-icono input:focus,
+    .campo-fecha input[type="date"]:focus {
+        background: #fff; border-color: #0ea5e9; box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.15);
+    }
+    .input-icono input::placeholder { color: #94a3b8; }
+    .input-limpiar {
+        position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+        width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+        background: #e2e8f0; color: #475569; font-size: 11px; cursor: pointer;
+        display: none; align-items: center; justify-content: center;
+    }
+    .input-limpiar:hover { background: #cbd5e1; color: #0f172a; }
+    .input-icono.tiene-texto .input-limpiar { display: inline-flex; }
+
+    .filtros-card .btn-filter-modern {
+        height: 42px; padding: 0 22px; border-radius: 10px; font-weight: 700;
+        color: #fff; background: var(--hialpesa-blue); border: 1px solid var(--hialpesa-blue);
+        box-shadow: 0 4px 10px rgba(0, 45, 114, 0.18);
+    }
+    .filtros-card .btn-filter-modern i { color: #fff !important; }
+    .filtros-card .btn-filter-modern:hover { background: #004085; border-color: #004085; box-shadow: 0 8px 18px rgba(0, 45, 114, 0.3); }
+
+    /* ---- Barra de resultados ---- */
+    .barra-resultados { margin: 4px 2px 12px; font-size: 13px; color: #64748b; }
+    .resumen-conteo strong { color: #0f172a; }
+    .chip-filtro { border: 1px solid #bae6fd; }
+
+    /* ---- Tarjeta de la tabla ---- */
+    .contenedor-tabla-scroll {
+        max-height: calc(100vh - 400px); min-height: 320px;
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 16px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 12px 28px -16px rgba(15, 23, 42, 0.18);
+        overflow: auto;
+    }
+    /* El encabezado fijo debe pegarse a este contenedor, no a .table-responsive */
+    .contenedor-tabla-scroll .table-responsive { overflow: visible; border: 0; margin: 0; }
+    #contenedorTabla { transition: opacity .15s; }
+    #contenedorTabla[aria-busy="true"] { pointer-events: none; }
+
+    .contenedor-tabla-scroll .tabla-recetas { width: 100%; margin: 0; border: 0; border-collapse: separate; border-spacing: 0; }
+    .contenedor-tabla-scroll .tabla-recetas thead { background: transparent !important; border: 0 !important; }
+    .contenedor-tabla-scroll .tabla-recetas thead th {
+        position: sticky; top: 0; z-index: 2;
+        background: #f8fafc !important; color: #64748b !important;
+        font-size: 11px !important; font-weight: 700 !important; letter-spacing: 0.07em;
+        text-transform: uppercase; white-space: nowrap;
+        padding: 13px 14px !important; border: 0 !important;
+        border-bottom: 1px solid #e2e8f0 !important; box-shadow: none;
+    }
+    .tabla-recetas tbody td {
+        padding: 12px 14px !important; vertical-align: middle !important;
+        border: 0 !important; border-bottom: 1px solid #eef2f7 !important; background: #fff;
+    }
+    .tabla-recetas tbody tr:last-child td { border-bottom: 0 !important; }
+    .tabla-recetas tbody tr:hover td { background: #f5f9ff; }
+    .tabla-recetas tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 #0ea5e9; }
+    .tabla-recetas tbody tr.fila-sin-estilo td { background: #fffcf2; }
+    .tabla-recetas tbody tr.fila-sin-estilo td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+    .tabla-recetas tbody tr.fila-sin-estilo:hover td { background: #fff6da; }
+    .tabla-recetas tbody tr.fila-sin-estilo:hover td:first-child { box-shadow: inset 3px 0 0 #d97706; }
+
+    /* ---- Contenido de las celdas ---- */
+    .cliente-celda { display: flex; align-items: center; gap: 12px; }
+    .avatar-cliente {
+        flex: 0 0 auto; width: 38px; height: 38px; border-radius: 12px;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-weight: 800; font-size: 15px;
+    }
+    .cliente-nombre { font-weight: 700; color: #0f172a; font-size: 13.5px; line-height: 1.25; }
+    .chip-temporada {
+        display: inline-block; background: #f1f5f9; color: #475569; border-radius: 8px;
+        padding: 3px 10px; font-size: 12px; font-weight: 600; white-space: nowrap;
+    }
+    .estilo-fila { display: flex; align-items: center; gap: 8px; line-height: 1; }
+    .estilo-fila + .estilo-fila { margin-top: 6px; }
+    .estilo-rotulo { width: 46px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; }
+    .estilo-vacio { color: #cbd5e1; }
+    .etiqueta {
+        display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+        border-radius: 6px; padding: 3px 8px;
+        font-size: 12px; font-weight: 700; font-family: Consolas, "Courier New", monospace;
+    }
+    .etiqueta-sin { display: inline-flex; align-items: center; gap: 5px; }
+    .tabla-recetas tbody td:first-child { min-width: 200px; }
+    .etiqueta-cliente { background: #e0e7ff; color: #3730a3; }
+    .etiqueta-propio { background: #ccfbf1; color: #115e59; }
+    .etiqueta-sin { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; padding: 4px 10px; font-family: inherit; }
+    .combo-texto { font-weight: 600; color: #334155; font-size: 13px; }
+    .codigo-item {
+        display: inline-block; background: #f1f5f9; color: #334155; border-radius: 6px; padding: 3px 8px;
+        font-size: 12.5px; font-weight: 600; font-family: Consolas, "Courier New", monospace;
+    }
+    /* Columna Ítem / NP: rótulo más corto que en Estilo para no ensanchar la tabla */
+    .rotulo-corto { width: 28px; }
+    .etiqueta-np { background: #dbeafe; color: #1e40af; }
+    .etiqueta-np-etapa { background: #fff; color: #475569; border: 1px dashed #cbd5e1; padding: 2px 7px; }
+    .etiqueta-sin-np { background: #f1f5f9; color: #64748b; font-family: inherit; font-weight: 600; }
+
+    .fecha-celda { line-height: 1.35; white-space: nowrap; }
+    .fecha-relativa { display: block; font-size: 13px; font-weight: 700; }
+    .fecha-hoy { color: #047857; }
+    .fecha-ayer { color: #0369a1; }
+    .fecha-reciente { color: #334155; }
+    .fecha-antigua { color: #64748b; font-weight: 600; }
+    .fecha-detalle { display: block; font-size: 11.5px; color: #94a3b8; }
+
+    /* ---- Acciones: un color por tipo, tamaño cómodo para pulsar ---- */
+    .acciones { display: flex; align-items: center; justify-content: center; flex-wrap: nowrap; gap: 5px; }
+    .accion {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        height: 32px; min-width: 32px; padding: 0 9px; border-radius: 10px; border: 1px solid transparent;
+        background: #f1f5f9; color: #475569; font-size: 13px; font-weight: 600; white-space: nowrap;
+        cursor: pointer; text-decoration: none !important; transition: background .15s, transform .15s, box-shadow .15s;
+    }
+    .accion:hover, .accion:focus { transform: translateY(-1px); box-shadow: 0 6px 12px -6px rgba(15, 23, 42, 0.35); outline: none; }
+    .accion-con-texto { padding: 0 13px; }
+    .accion-editar { background: #e0f2fe; color: #0369a1; }
+    .accion-editar:hover, .accion-editar:focus { background: #bae6fd; color: #075985; }
+    .accion-eliminar { background: #fee2e2; color: #b91c1c; }
+    .accion-eliminar:hover, .accion-eliminar:focus { background: #fecaca; color: #991b1b; }
+    .accion-estilo { background: #f59e0b; color: #fff; }
+    .accion-estilo:hover, .accion-estilo:focus { background: #d97706; color: #fff; }
+    .accion-ver, .accion-info { background: #eef2ff; color: #4338ca; }
+    .accion-ver:hover, .accion-info:hover { background: #e0e7ff; color: #3730a3; }
+    .accion-mas { background: #f1f5f9; color: #475569; }
+    .accion-mas:hover, .accion-mas:focus { background: #e2e8f0; color: #0f172a; }
+
+    .menu-acciones { border: 1px solid #e2e8f0; border-radius: 12px; padding: 6px; margin-top: 6px; min-width: 180px; box-shadow: 0 12px 28px -10px rgba(15, 23, 42, 0.3); }
+    .menu-acciones > li > a { padding: 9px 12px; border-radius: 8px; color: #334155; font-size: 13px; font-weight: 500; }
+    .menu-acciones > li > a:hover { background: #f1f5f9; color: #0f172a; }
+    .menu-acciones > li > a i { width: 20px; text-align: center; color: #64748b; margin-right: 4px; }
+
+    /* ---- Estado vacío ---- */
+    .estado-vacio { text-align: center; padding: 56px 20px; }
+    .estado-vacio-icono {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 64px; height: 64px; border-radius: 50%; background: #f1f5f9; color: #94a3b8;
+        font-size: 26px; margin-bottom: 14px;
+    }
+    .estado-vacio h4 { margin: 0 0 6px; font-weight: 700; color: #0f172a; }
+    .estado-vacio p { max-width: 460px; margin: 0 auto; color: #64748b; }
+
+    /* ---- Paginador ---- */
+    .paginador { text-align: center; }
+    .paginador .pagination { display: inline-flex; gap: 4px; margin: 16px 0 6px; }
+    .paginador .pagination > li > a,
+    .paginador .pagination > li > span {
+        float: none; display: inline-flex; align-items: center; justify-content: center;
+        min-width: 38px; height: 38px; padding: 0 10px; margin: 0;
+        border: 1px solid #e2e8f0; border-radius: 10px !important;
+        background: #fff; color: #334155; font-weight: 600;
+    }
+    .paginador .pagination > li > a:hover { background: #f1f5f9; border-color: #cbd5e1; color: #0f172a; }
+    .paginador .pagination > .active > a,
+    .paginador .pagination > .active > a:hover { background: var(--hialpesa-blue); border-color: var(--hialpesa-blue); color: #fff; }
+    .paginador .pagination > .disabled > a,
+    .paginador .pagination > .disabled > span { background: #f8fafc; color: #cbd5e1; cursor: not-allowed; }
+
+    @@media (max-width: 768px) {
+        .campo-busqueda { flex-basis: 100%; }
+        .campo-boton { margin-top: 0; }
+        .contenedor-tabla-scroll { max-height: none; }
+    }
+</style>
+
 <div class="container-fluid py-4">
 
     <!-- Título y Botones de Acción -->
@@ -381,156 +605,74 @@
     }
 
     <!-- Panel de Filtros y Búsqueda Consolidado -->
-    <div class="panel panel-default shadow-sm mb-4" style="border: 1px solid #e2e8f0; border-top: 4px solid #0ea5e9; border-radius: 8px;">
-        <div class="panel-body" style="padding: 20px;">
-            <form method="get" action="@Url.Action("MantenimientoVisitas", "Home")" id="formFiltros">
-                <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 15px;">
-                    
-                    <div style="flex: 2; min-width: 250px;">
-                        <label class="font-weight-bold mb-1" style="color: #475569; font-size: 13px;"><i class="fas fa-search text-muted mr-1"></i> Búsqueda Rápida</label>
-                        <div class="input-group" style="border-radius: 6px; overflow: hidden; border: 1px solid #cbd5e1;">
-                            <span class="input-group-addon" style="background: white; border: none; padding-left: 15px; color: #94a3b8;">
-                                <i class="fas fa-search"></i>
-                            </span>
-                            <input type="text" id="txtBusquedaGlobal" class="form-control" placeholder="Cliente, Estilo, Combo, Item..." 
-                                   style="border: none; box-shadow: none; font-size: 14px; height: 38px; padding-left: 10px;"
-                                   onkeyup="filtrarTablaGlobal()">
-                        </div>
-                    </div>
+    <section class="filtros-card">
+        @{
+            bool esPapelera = ViewBag.VerEliminados == true;
+            string textoBusqueda = ViewBag.Texto as string ?? "";
+            bool buscando = !esPapelera && textoBusqueda.Length > 0;
+        }
+        <form method="get" action="@Url.Action("MantenimientoVisitas", "Home")" id="formFiltros">
+            <div class="filtros-grid">
 
-                    <div style="flex: 1; min-width: 150px;">
-                        <label class="font-weight-bold mb-1" style="color: #475569; font-size: 13px;"><i class="fas fa-calendar-alt text-muted mr-1"></i> Desde</label>
-                        <input type="date" class="form-control" name="start" value="@ViewBag.FechaInicio" style="height: 38px; border: 1px solid #cbd5e1; border-radius: 6px;" required />
-                    </div>
-
-                    <div style="flex: 1; min-width: 150px;">
-                        <label class="font-weight-bold mb-1" style="color: #475569; font-size: 13px;"><i class="fas fa-calendar-check text-muted mr-1"></i> Hasta</label>
-                        <input type="date" class="form-control" name="end" value="@ViewBag.FechaFin" style="height: 38px; border: 1px solid #cbd5e1; border-radius: 6px;" required />
-                    </div>
-
-                    <div style="flex: 0 0 auto;">
-                        <button type="submit" class="btn-filter-modern">
-                            <i class="fas fa-filter text-info" style="margin-right: 6px; transition: color 0.3s;"></i> Filtrar
-                        </button>
-                    </div>
-
-                    @if (ViewBag.VerEliminados == true)
-                    {
-                        <input type="hidden" name="verEliminados" value="true" />
-                    }
-
-                </div>
-            </form>
-        </div>
-    </div>
-
-    @*<div class="table-container">*@
-    <div class="contenedor-tabla-scroll">
-        <div class="table-responsive">
-            @if (Model.Count == 0)
-            {
-                <div class="alert alert-info border-0 shadow-sm text-center">
-                    <i class="fas fa-info-circle mr-2"></i> No se encontraron recetas para visualizar.
-                </div>
-            }
-            else
-            {
-                @*<table class="table" id="htmltable" width="100%">*@
-                <table class="table table-bordered table-striped" id="tblMantenimiento">
-                    <thead>
-                        <tr>
-                            <th class="text-left" style="padding-left: 15px !important;">Cliente</th>
-                            <th class="text-left">Temporada</th>
-                            <th class="text-left">Estilo / Propio</th>
-                            <th class="text-left">Combo</th>
-                            <th class="text-left">Item</th>
-                            <th class="text-center">Fecha Registro</th>
-                            <th class="text-center">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var item in Model)
+                <div class="campo campo-busqueda">
+                    <label for="txtBusquedaGlobal"><i class="fas fa-search"></i> Búsqueda rápida</label>
+                    <div class="input-icono @(buscando ? "tiene-texto" : "")">
+                        <i class="fas fa-search icono-busqueda"></i>
+                        @if (esPapelera)
                         {
-                            <tr>
-                                <td class="text-left font-weight-bold" style="padding-left: 15px; color: #0ea5e9;">@item.Cliente</td>
-                                <td class="text-left text-muted">@item.Temporada</td>
-                                <td class="text-left"><strong>@item.Estilo</strong><br><small class="text-muted">@item.EstiloPropio</small></td>
-                                <td class="text-left">@item.ComboCabecera</td>
-                                <td class="text-left">@item.Item</td>
-                                <td class="text-center" style="vertical-align: middle;">
-                                    <span style="display:block; color: #334155; font-weight: 500;">@item.FechaRegistro</span>
-                                    <span style="font-size: 11px; color: #94a3b8;">
-                                        @if(!string.IsNullOrEmpty(item.HoraRegistro) && item.HoraRegistro.Length >= 5) {
-                                            @item.HoraRegistro.Substring(0, 5)
-                                        } else {
-                                            @item.HoraRegistro
-                                        }
-                                    </span>
-                                </td>
-                                <td class="text-center" style="vertical-align: middle;">
-                                    <div style="display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: nowrap;">
-                                        @if (ViewBag.VerEliminados == true)
-                                        {
-                                            <a href="#" class="btn-ghost-action" style="color:#721c24;" title="Info Eliminación: @item.MotivoEliminacion por @item.UsuarioEliminacion el @item.FechaEliminacion" onclick="Swal.fire('Info de Eliminación', '<strong>Usuario:</strong> @item.UsuarioEliminacion<br/><strong>Fecha:</strong> @item.FechaEliminacion<br/><strong>Motivo:</strong> @item.MotivoEliminacion', 'info'); return false;">
-                                                <i class="fas fa-info-circle"></i>
-                                            </a>
-                                            <a href="#" class="btn-ghost-action btn-ver-modal" 
-                                               data-cliente="@item.Cliente"
-                                               data-temporada="@item.Temporada"
-                                               data-estilo="@item.Estilo"
-                                               data-estilopropio="@item.EstiloPropio"
-                                               data-combo="@item.ComboCabecera"
-                                               data-item="@item.Item"
-                                               data-fechareg="@item.FechaRegistro"
-                                               data-usuelimina="@item.UsuarioEliminacion"
-                                               data-fecelimina="@item.FechaEliminacion"
-                                               data-motivo="@item.MotivoEliminacion"
-                                               title="Visualizar Cabecera">
-                                                <i class="fas fa-eye"></i>
-                                            </a>
-                                        }
-                                        else
-                                        {
-                                            if (rolActual == "Editor")
-                                            {
-                                            <a href="/Home/VisitaCorregirSCTR/@item.hdnIdVisita" class="btn-ghost-action btn-ghost-edit" title="Editar">
-                                                <i class="fas fa-pen"></i> Editar
-                                            </a>
-                                        }
-                                        if (rolActual == "Administrador")
-                                        {
-                                            <a href="/Home/VisitaCorregirSCTR/@item.hdnIdVisita" class="btn-ghost-action btn-ghost-edit" title="Editar">
-                                                <i class="fas fa-pen"></i>
-                                            </a>
-                                            <button class="btn-ghost-action btn-ghost-delete" onclick="eliminarVisita(@item.hdnIdVisita)" title="Eliminar">
-                                                <i class="fas fa-trash-alt"></i>
-                                            </button>
-                                            
-                                            <div class="dropdown" style="display: inline-block;">
-                                                <button class="btn-ghost-action dropdown-toggle" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Opciones">
-                                                    <i class="fas fa-ellipsis-v"></i>
-                                                </button>
-                                                <ul class="dropdown-menu dropdown-menu-right" style="border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-top: 5px;">
-                                                    <li><a href="#" onclick="btnAuditoria(@item.hdnIdVisita, true); return false;" style="padding: 8px 15px; color: #475569;"><i class="fas fa-lock" style="width: 20px; text-align: center; color: #64748b;"></i> Cerrar Registro</a></li>
-                                                    <li><a href="#" onclick="btnAuditoria(@item.hdnIdVisita, false); return false;" style="padding: 8px 15px; color: #475569;"><i class="fas fa-lock-open" style="width: 20px; text-align: center; color: #64748b;"></i> Abrir Registro</a></li>
-                                                </ul>
-                                            </div>
-                                        }
-                                        if (rolActual == "Visualizador")
-                                        {
-                                            <a href="/Home/VisitaCorregirSCTR/@item.hdnIdVisita?preadonly=true" class="btn-ghost-action" title="Visualizar">
-                                                <i class="fas fa-eye"></i>
-                                            </a>
-                                        }
-                                        }
-                                    </div>
-                                </td>
-                            </tr>
+                            <input type="text" id="txtBusquedaGlobal" placeholder="Cliente, estilo, combo, ítem..." autocomplete="off" onkeyup="filtrarTablaGlobal()">
                         }
-                    </tbody>
-                </table>
-            }
-        </div>
+                        else
+                        {
+                            <input type="text" id="txtBusquedaGlobal" name="q" value="@textoBusqueda" maxlength="100"
+                                   placeholder="Cliente, estilo, combo, ítem, NP..." autocomplete="off" oninput="actualizarEstadoBusqueda()">
+                            <button type="button" class="input-limpiar" onclick="limpiarBusqueda()" title="Borrar la búsqueda" aria-label="Borrar la búsqueda"><i class="fas fa-times"></i></button>
+                        }
+                    </div>
+                    <small id="ayudaBusqueda" class="ayuda-campo">
+                        @if (esPapelera)
+                        {
+                            <text>Filtra al escribir las recetas de la papelera del rango de fechas.</text>
+                        }
+                        else if (buscando)
+                        {
+                            <text>Buscando en todo el historial. Las fechas no se aplican.</text>
+                        }
+                        else
+                        {
+                            <text>Escriba para buscar en todas las recetas, sin importar la fecha.</text>
+                        }
+                    </small>
+                </div>
+
+                <div id="grupoFechaDesde" class="campo campo-fecha @(buscando ? "fecha-inactiva" : "")">
+                    <label for="fechaDesde"><i class="fas fa-calendar-alt"></i> Desde</label>
+                    <input type="date" id="fechaDesde" name="start" value="@ViewBag.FechaInicio" required />
+                </div>
+
+                <div id="grupoFechaHasta" class="campo campo-fecha @(buscando ? "fecha-inactiva" : "")">
+                    <label for="fechaHasta"><i class="fas fa-calendar-check"></i> Hasta</label>
+                    <input type="date" id="fechaHasta" name="end" value="@ViewBag.FechaFin" required />
+                </div>
+
+                <div class="campo campo-boton">
+                    <button type="submit" class="btn-filter-modern">
+                        <i class="fas fa-filter"></i> Filtrar
+                    </button>
+                </div>
+
+                @if (ViewBag.VerEliminados == true)
+                {
+                    <input type="hidden" name="verEliminados" value="true" />
+                }
+
+            </div>
+        </form>
+    </section>
+
+    <!-- Barra de resultados, tabla y paginador: se actualizan por AJAX (MantenimientoVisitasTabla) -->
+    <div id="contenedorTabla" aria-busy="false">
+        @Html.Partial("_TablaMantenimiento", Model)
     </div>
 </div>
 
@@ -592,9 +734,9 @@
 
 @section scripts {
 
-    @*<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@9.1.5/dist/sweetalert2.all.min.js"></script>*@
-    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap-select@1.13.9/dist/js/bootstrap-select.min.js"></script>
+    @*<script type="text/javascript" src="@Url.Content("~/Content/lib/sweetalert2-9.1.5/sweetalert2.all.min.js")"></script>*@
+    <script type="text/javascript" src="@Url.Content("~/Content/lib/sweetalert2-11.26.25/sweetalert2.all.min.js")"></script>
+    <script src="@Url.Content("~/Content/lib/bootstrap-select-1.13.9/bootstrap-select.min.js")"></script>
     @Scripts.Render("~/bundles/mantenimiento")
 
     <script>
@@ -647,36 +789,149 @@
             });
         }
 
+        // Texto sin tildes ni mayúsculas, para comparar
+        function normalizarBusqueda(s) {
+            return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+        }
+
+        // Papelera: filtra al escribir las filas ya cargadas (rango de fechas). Cada palabra debe aparecer en alguna
+        // parte de la fila; ya no se exige que el texto completo esté dentro de una sola celda.
         function filtrarTablaGlobal() {
             var input = document.getElementById("txtBusquedaGlobal");
-            var filter = input.value.toUpperCase();
             var table = document.getElementById("tblMantenimiento");
+            if (!input || !table) return; // Sin recetas en el rango no se dibuja la tabla
+
+            var palabras = normalizarBusqueda(input.value).split(/\s+/).filter(function (p) { return p.length > 0; });
             var tr = table.getElementsByTagName("tr");
+            var visibles = 0;
 
             // Recorrer todas las filas de la tabla (empezando por la 1 para saltar el encabezado)
             for (var i = 1; i < tr.length; i++) {
                 var td = tr[i].getElementsByTagName("td");
-                var mostrarFila = false;
+                var textoFila = "";
+                for (var j = 0; j < td.length - 1; j++) { // la última celda es Acciones
+                    textoFila += " " + (td[j].textContent || td[j].innerText);
+                }
+                textoFila = normalizarBusqueda(textoFila);
 
-                // Revisar cada celda de la fila (excepto la de acciones si se desea)
-                for (var j = 0; j < td.length - 1; j++) {
-                    if (td[j]) {
-                        var txtValue = td[j].textContent || td[j].innerText;
-                        if (txtValue.toUpperCase().indexOf(filter) > -1) {
-                            mostrarFila = true;
-                            break;
-                        }
+                var mostrarFila = palabras.every(function (p) { return textoFila.indexOf(p) > -1; });
+                tr[i].style.display = mostrarFila ? "" : "none";
+                if (mostrarFila) visibles++;
+            }
+
+            var contador = document.getElementById("contadorResultados");
+            if (contador) contador.textContent = visibles;
+        }
+
+        // ------------------------------------------------------------------
+        // Recetas activas: listado paginado por AJAX (50 filas por página).
+        // Sin texto filtra por fechas; con texto busca en todo el historial e ignora las fechas.
+        // ------------------------------------------------------------------
+        var esPapeleraPagina = @(ViewBag.VerEliminados == true ? "true" : "false");
+        var estadoListado = { seq: 0, xhr: null, espera: null };
+        var ESPERA_BUSQUEDA_MS = 400;
+
+        function leerFiltrosListado(pagina) {
+            return {
+                start: $('input[name="start"]').val(),
+                end: $('input[name="end"]').val(),
+                q: ($('#txtBusquedaGlobal').val() || '').trim(),
+                pagina: pagina || 1
+            };
+        }
+
+        // Pide solo la página necesaria y reemplaza barra de resultados, tabla y paginador sin recargar la pantalla.
+        // Si llega una respuesta vieja (el usuario siguió escribiendo), se descarta.
+        function cargarTabla(pagina, subirAlInicio) {
+            var f = leerFiltrosListado(pagina);
+            if (!f.start || !f.end) return; // fechas incompletas mientras se editan
+
+            if (estadoListado.xhr) estadoListado.xhr.abort();
+            var mi = ++estadoListado.seq;
+            var cont = $('#contenedorTabla').attr('aria-busy', 'true').css('opacity', 0.5);
+
+            estadoListado.xhr = $.ajax({ url: '/Home/MantenimientoVisitasTabla', type: 'GET', data: f, cache: false })
+                .done(function (html) {
+                    if (mi !== estadoListado.seq) return;
+                    cont.html(html);
+
+                    // La URL refleja el filtro actual: recargar o compartir la dirección conserva la búsqueda y la página
+                    var paginaReal = parseInt($('#estadoTabla').attr('data-pagina'), 10) || 1;
+                    var url = { start: f.start, end: f.end };
+                    if (f.q) url.q = f.q;
+                    if (paginaReal > 1) url.pagina = paginaReal;
+                    if (window.history && history.replaceState) history.replaceState(null, '', '?' + $.param(url));
+
+                    if (subirAlInicio) {
+                        var s = document.querySelector('.contenedor-tabla-scroll');
+                        if (s) s.scrollTop = 0;
                     }
-                }
+                })
+                .fail(function (xhr, estado) {
+                    if (estado === 'abort' || mi !== estadoListado.seq) return;
+                    if (xhr.status === 401) { location.reload(); return; }
+                    cont.html('<div class="alert alert-danger text-center"><i class="fas fa-exclamation-circle mr-2"></i> No se pudo cargar el listado. <a href="#" onclick="cargarTabla(1); return false;">Reintentar</a></div>');
+                })
+                .always(function () {
+                    if (mi === estadoListado.seq) cont.attr('aria-busy', 'false').css('opacity', 1);
+                });
+        }
 
-                // Mostrar u ocultar la fila según el resultado
-                if (mostrarFila) {
-                    tr[i].style.display = "";
-                } else {
-                    tr[i].style.display = "none";
-                }
+        // Mientras hay texto, las fechas no aplican: se atenúan y la ayuda lo dice
+        function aplicarEstadoVisualBusqueda() {
+            var input = document.getElementById("txtBusquedaGlobal");
+            var hay = !!(input && input.value.trim().length > 0);
+            var envoltorio = input && input.closest ? input.closest(".input-icono") : null;
+            if (envoltorio) envoltorio.classList.toggle("tiene-texto", hay);
+            ["grupoFechaDesde", "grupoFechaHasta"].forEach(function (id) {
+                var g = document.getElementById(id);
+                if (g) g.classList.toggle("fecha-inactiva", hay);
+            });
+            var ayuda = document.getElementById("ayudaBusqueda");
+            if (ayuda) {
+                ayuda.textContent = hay
+                    ? "Buscando en todo el historial. Las fechas no se aplican."
+                    : "Escriba para buscar en todas las recetas, sin importar la fecha.";
             }
         }
+
+        // Se llama al escribir: actualiza el aspecto al instante y busca cuando el usuario hace una pausa
+        function actualizarEstadoBusqueda() {
+            aplicarEstadoVisualBusqueda();
+            clearTimeout(estadoListado.espera);
+            estadoListado.espera = setTimeout(function () { cargarTabla(1); }, ESPERA_BUSQUEDA_MS);
+        }
+
+        function limpiarBusqueda() {
+            var input = document.getElementById("txtBusquedaGlobal");
+            if (input) { input.value = ""; input.focus(); }
+            aplicarEstadoVisualBusqueda();
+            clearTimeout(estadoListado.espera);
+            cargarTabla(1);
+        }
+
+        $(function () {
+            if (esPapeleraPagina) return; // la papelera sigue por rango, con filtro instantáneo sobre lo cargado
+
+            // Enter o Filtrar: busca ya, sin esperar la pausa
+            $('#formFiltros').on('submit', function (e) {
+                e.preventDefault();
+                clearTimeout(estadoListado.espera);
+                cargarTabla(1);
+            });
+
+            // Cambiar una fecha aplica el rango, salvo que haya texto (la búsqueda ignora las fechas)
+            $('input[name="start"], input[name="end"]').on('change', function () {
+                if (!($('#txtBusquedaGlobal').val() || '').trim()) cargarTabla(1);
+            });
+
+            // Paginador (el contenido se reemplaza en cada carga, por eso el evento va delegado)
+            $(document).on('click', '#contenedorTabla [data-pagina]', function (e) {
+                e.preventDefault();
+                if ($(this).closest('li').is('.disabled, .active')) return;
+                cargarTabla($(this).data('pagina'), true);
+            });
+        });
 
         $(document).ready(function() {
             $('.btn-ver-modal').click(function(e) {

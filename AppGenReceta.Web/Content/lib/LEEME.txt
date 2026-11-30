@@ -1,0 +1,30 @@
+Librerías de terceros servidas desde la aplicación (sin depender de internet)
+=============================================================================
+
+Motivo: en las PC de planta las conexiones a cdnjs.cloudflare.com y cdn.jsdelivr.net se cortan
+(ERR_CONNECTION_RESET). Sin estas librerías no se ven los íconos y no abren los cuadros de
+confirmación (eliminar, asignar estilo, cerrar/abrir registro, avisos al guardar).
+
+Son las mismas versiones que antes se cargaban del CDN. Solo cambió la dirección.
+Descargadas el 24/11/2026.
+
+Carpeta                       Versión       Origen
+----------------------------  ------------  -----------------------------------------------------------
+fontawesome-6.0.0             6.0.0         npm @fortawesome/fontawesome-free@6.0.0 (css + webfonts)
+fontawesome-5.15.3            5.15.3        npm @fortawesome/fontawesome-free@5.15.3 (css + webfonts)
+sweetalert2-11.26.25          11.26.25      cdn.jsdelivr.net/npm/sweetalert2@11 (versión que entregaba "@11" ese día)
+sweetalert2-9.1.5             9.1.5         cdn.jsdelivr.net/npm/sweetalert2@9.1.5
+bootstrap-select-1.13.9       1.13.9        cdn.jsdelivr.net/npm/bootstrap-select@1.13.9 (solo el .js)
+select2-4.1.0-rc.0            4.1.0-rc.0    cdn.jsdelivr.net/npm/select2@4.1.0-rc.0
+es6-promise-4.2.8             4.2.8         cdn.jsdelivr.net/npm/es6-promise@4.2.8
+
+Fase 1 (pantallas de Recetas): _Layout, Home/Index (login), MenuProveedor, MantenimientoVisitas,
+Visita, VisitaCorregirSCTR y SincronizarNPRecetas.
+Pendiente (fase 2): Liquidación, Insumo Estampado, Consumo Adicional, Movimientos, Proveedor y
+Logística, que aún usan DataTables, jszip, pdfmake, jsPDF, html2canvas, Chart.js y jQuery UI del CDN.
+
+Reglas:
+- Usar siempre @Url.Content("~/Content/lib/...") en las vistas, no URL de CDN.
+- Al agregar un archivo aquí, registrarlo en AppGenReceta.Web.csproj (<Content Include=...>),
+  o no se publica.
+- Para actualizar una librería, crear una carpeta nueva con la versión en el nombre; no sobrescribir.

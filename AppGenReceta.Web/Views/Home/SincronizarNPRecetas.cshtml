@@ -2,7 +2,7 @@
     ViewBag.Title = "NP y Prendas de Recetas";
     Layout = "~/Views/Shared/_Layout.cshtml";
 }
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet" />
+<link href="@Url.Content("~/Content/lib/fontawesome-5.15.3/css/all.min.css")" rel="stylesheet" />
 
 <style>
     :root {
@@ -55,10 +55,24 @@
     .btn-aprobar-lote:hover, .btn-aprobar-lote:focus { background: #15803d; color: #fff; }
     .btn-aprobar-lote[disabled] { opacity: .5; }
 
+    /* Ancho de la página: el layout fija .container a 1170 px (Bootstrap 3). Solo en esta pantalla se usa el ancho
+       disponible hasta 1600 px, para que la tabla de 10 columnas y el selector de NP no se corten. */
+    @@media (min-width: 1200px) {
+        .container.main-container { width: auto; max-width: 1600px; padding-left: 24px; padding-right: 24px; }
+    }
+
     .tabla-wrap { background: #fff; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,.05); max-height: 620px; overflow: auto; }
     #tblSync { margin: 0; font-size: 13px; }
-    #tblSync thead th { position: sticky; top: 0; z-index: 2; background: #f4f8fa; color: var(--hialpesa-blue); font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid #dee2e6; vertical-align: middle; text-align: center; }
-    #tblSync thead tr.grupo th { top: 0; background: #eef2f7; }
+    /* Encabezado fijo: se fija el <thead> completo. Antes cada celda tenía "top: 0" y, al bajar, la segunda fila
+       (NP / Prendas) se montaba sobre la primera y dejaba un hueco por donde se veían las filas de datos. */
+    #tblSync thead { position: sticky; top: 0; z-index: 3; box-shadow: 0 2px 0 #dee2e6; }
+    #tblSync thead th { background: #f4f8fa; color: var(--hialpesa-blue); font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid #dee2e6; vertical-align: middle; text-align: center; }
+    #tblSync thead tr.grupo th { background: #eef2f7; }
+    /* Con bordes colapsados el borde pertenece a la tabla y no viaja con el encabezado fijo: quedaba una franja
+       transparente entre las dos filas. Con bordes separados cada celda lleva su borde (derecho e inferior). */
+    #tblSync { border-collapse: separate; border-spacing: 0; border-width: 1px 0 0 1px; }
+    #tblSync > thead > tr > th,
+    #tblSync > tbody > tr > td { border-width: 0 1px 1px 0; }
     #tblSync thead th.g-actual { background: #f1f5f9; }
     #tblSync thead th.g-erp { background: #ecfdf5; color: #166534; }
     #tblSync td { vertical-align: middle; }
@@ -70,12 +84,19 @@
     .tag-mv { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; background: #e0e7ff; color: #3730a3; margin-left: 4px; }
     .tag-cerrada { color: #94a3b8; margin-left: 4px; }
     .cambio { color: #b45309; font-weight: 800; }
-    .sel-np { min-width: 210px; height: 32px; border-radius: 6px; font-size: 13px; }
+    .sel-np { width: 100%; min-width: 210px; height: 32px; border-radius: 6px; font-size: 13px; }
     .aviso-item { display: block; font-size: 11px; color: #b45309; margin-top: 3px; }
 
     .badge-est { display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; white-space: nowrap; }
     .est-ok { background: #dcfce7; color: #166534; }
     .est-dif { background: #fef3c7; color: #92400e; }
+    /* "Revisar": aprobación de riesgo (NP cerrada, sin el ítem o producción → muestra). Solo una por una. */
+    .est-rev { background: #fee2e2; color: #991b1b; }
+    .kpi-rev .kpi-num { color: #b91c1c; }
+    .motivos-rev { display: block; margin-top: 4px; text-align: left; font-size: 11px; line-height: 1.35; color: #991b1b; }
+    .motivos-rev i { margin-right: 3px; }
+    .btn-revisar-fila { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #b91c1c; background: #fff; border: 1px solid #fecaca; }
+    .btn-revisar-fila:hover { background: #fef2f2; border-color: #f87171; color: #991b1b; }
     .est-sin { background: #f1f5f9; color: #64748b; }
 
     .btn-aprobar-fila { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #15803d; background: #fff; border: 1px solid #bbf7d0; }
@@ -115,6 +136,7 @@
     <div class="kpis">
         <div class="kpi kpi-total activo" data-filtro="todas"><div class="kpi-num" id="kpiTotal">0</div><div class="kpi-txt">Recetas</div></div>
         <div class="kpi kpi-dif" data-filtro="dif"><div class="kpi-num" id="kpiDif">0</div><div class="kpi-txt">Con diferencias</div></div>
+        <div class="kpi kpi-rev" data-filtro="rev" title="Aprobaciones de riesgo: se aprueban una por una, con confirmación"><div class="kpi-num" id="kpiRev">0</div><div class="kpi-txt">Requieren revisión</div></div>
         <div class="kpi kpi-ok" data-filtro="ok"><div class="kpi-num" id="kpiOk">0</div><div class="kpi-txt">Coinciden</div></div>
         <div class="kpi kpi-sin" data-filtro="sin"><div class="kpi-num" id="kpiSin">0</div><div class="kpi-txt">Sin NP en ERP</div></div>
     </div>
@@ -165,7 +187,7 @@
 </div>
 
 @section scripts {
-    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script type="text/javascript" src="@Url.Content("~/Content/lib/sweetalert2-11.26.25/sweetalert2.all.min.js")"></script>
     <script src="@Url.Content("~/Scripts/Liquidacion/GrupoNP.js")?v=@DateTime.Now.Ticks"></script>
     <style>
         /* Sub-fila "Ver grupo": una tarjeta por NP candidata */
@@ -231,11 +253,42 @@
             return g.length ? g : [r.NP];
         }
 
+        // NP de referencia: la aprobada (principal del grupo) o, si no hay grupo, la actual de la receta
+        function npReferencia(r) { return ((r.NPReferencia || r.NP) || '').trim(); }
+        function esNPReal(np) { return /^[A-Z]?\d{4,5}$/i.test((np || '').trim()); }
+
+        // Motivos por los que aprobar la principal propuesta requiere revisión individual.
+        // Misma regla que VisitaBL.MotivosRevisionNP en el servidor: si cambia una, cambiar la otra.
+        function motivosRevision(r) {
+            var m = [];
+            var ref = npReferencia(r);
+            if (!r.principal) {
+                if (esNPReal(ref)) m.push('La NP ' + ref + ' de la receta ya no está vigente para este estilo y combo en el ERP' +
+                    (r.CanceladaReferencia ? ' (cancelada el ' + r.CanceladaReferencia + ')' : '') + '. Elija una NP solo si corresponde.');
+                return m;
+            }
+            var p = candidata(r, r.principal);
+            if (!p) return m;
+            if (!p.TieneItem) m.push('El ítem ' + r.Item + ' no figura en la NP ' + p.NP + '.');
+            if (esNPReal(ref) && ref.toUpperCase() !== p.NP.toUpperCase()) {
+                var vigente = r.Candidatas.some(function (c) { return c.NP.toUpperCase() === ref.toUpperCase(); });
+                if (!vigente) m.push('La NP ' + ref + ' de la receta ya no está vigente para este estilo y combo en el ERP' +
+                    (r.CanceladaReferencia ? ' (cancelada el ' + r.CanceladaReferencia + ')' : '') + '.');
+                var vProp = (p.Version || '').toUpperCase(), vRef = (r.VersionReferencia || '').toUpperCase();
+                if (/^[MC]/.test(vProp) && !/^[MC]/.test(vRef))
+                    m.push('Reemplaza la NP de producción ' + ref + ' por una ' + (vProp.charAt(0) === 'M' ? 'muestra' : 'contramuestra') +
+                        ' (' + p.NP + ', ' + (p.PrendasCombo || 0) + ' prendas).');
+            }
+            return m;
+        }
+
         function calcularEstado(r) {
             if (!r.Candidatas.length) return 'sin';
+            if (!r.principal) return 'rev'; // la NP aprobada ya no está vigente: no se propone otra automáticamente
             var propuesto = grupoPropuesto(r).map(function (c) { return c.NP; }).sort().join(',');
             var guardado = grupoGuardado(r).slice().sort().join(',');
-            return (r.NP === r.principal && String(r.Prendas) === String(prendasPropuestas(r)) && propuesto === guardado) ? 'ok' : 'dif';
+            if (r.NP === r.principal && String(r.Prendas) === String(prendasPropuestas(r)) && propuesto === guardado) return 'ok';
+            return motivosRevision(r).length ? 'rev' : 'dif';
         }
 
         function prepararDatos(lista) {
@@ -243,8 +296,15 @@
                 var guardadas = r.Candidatas.filter(function (c) { return c.EnGrupo; });
                 var principalGuardada = r.Candidatas.filter(function (c) { return c.EsPrincipalGrupo; })[0];
                 var actual = candidata(r, r.NP);
-                // Principal: la del grupo guardado; si no, la NP actual si es candidata; si no, la de más prendas (orden del SP)
-                r.principal = principalGuardada ? principalGuardada.NP : (actual ? actual.NP : (r.Candidatas[0] ? r.Candidatas[0].NP : null));
+                var ref = npReferencia(r);
+                var refVigente = !!candidata(r, ref);
+                // Principal: la del grupo guardado; si no, la NP actual si es candidata. Si la receta ya tenía una NP real
+                // que dejó de estar vigente (cancelada en el ERP), no se propone otra: decide la persona (estado "Revisar").
+                // Si no, la de más prendas (orden del SP).
+                r.principal = principalGuardada ? principalGuardada.NP
+                    : (actual ? actual.NP
+                    : ((esNPReal(ref) && !refVigente) ? null
+                    : (r.Candidatas[0] ? r.Candidatas[0].NP : null)));
                 r.incluidas = {};
                 r.Candidatas.forEach(function (c) {
                     // Grupo guardado si existe; si no, todas las candidatas que pueden ser secundarias
@@ -262,7 +322,16 @@
             var grupo = grupoPropuesto(r);
             var npErp, prendasErp;
 
-            if (!p) {
+            if (!p && r.Candidatas.length) {
+                // Sin propuesta automática (la NP de la receta ya no está vigente): se elige a mano si corresponde
+                npErp = '<select class="form-control sel-np" data-id="' + r.IdRecetas + '" title="Elija una NP solo si corresponde">' +
+                    '<option value="" selected>— Mantener ' + esc(npReferencia(r)) + ' (elegir otra NP) —</option>' +
+                    r.Candidatas.map(function (k) {
+                        return '<option value="' + esc(k.NP) + '">' +
+                            esc(unir(k.NP, tipoVersion(k.Version), k.PrendasCombo + ' prendas', k.FechaNP)) + (k.TieneItem ? '' : ' (sin item)') + '</option>';
+                    }).join('') + '</select>';
+                prendasErp = '<span class="text-muted">—</span>';
+            } else if (!p) {
                 npErp = '<span class="text-muted">—</span>';
                 prendasErp = '<span class="text-muted">—</span>';
             } else {
@@ -279,19 +348,29 @@
                         '<i class="fas fa-layer-group"></i> ' + (grupo.length > 1 ? 'Principal + ' + (grupo.length - 1) + ' NP' : 'Solo principal') +
                         ' <i class="fas fa-chevron-' + (abiertas[r.IdRecetas] ? 'up' : 'down') + '"></i></button>';
                 }
-                if (!p.TieneItem) npErp += '<span class="aviso-item"><i class="fas fa-exclamation-triangle"></i> El item ' + esc(r.Item) + ' no figura en esta NP</span>';
+                if (!p.TieneItem && estado !== 'rev') npErp += '<span class="aviso-item"><i class="fas fa-exclamation-triangle"></i> El item ' + esc(r.Item) + ' no figura en esta NP</span>';
 
                 var total = prendasPropuestas(r);
                 prendasErp = '<span class="valor-np' + (String(r.Prendas) !== String(total) ? ' cambio' : '') + '">' + total.toLocaleString('es-PE') + '</span>' +
                     '<span class="dato-sec">' + (grupo.length > 1 ? 'Suma de ' + grupo.length + ' NP' : 'Req. cliente NP: ' + p.PrendasTotalNP) + '</span>';
             }
 
+            if (estado === 'rev') {
+                npErp += '<span class="motivos-rev">' + motivosRevision(r).map(function (t) {
+                    return '<i class="fas fa-exclamation-circle"></i>' + esc(t);
+                }).join('<br>') + '</span>';
+            }
+
             var badge = estado === 'ok' ? '<span class="badge-est est-ok"><i class="fas fa-check"></i> Coincide</span>'
                 : estado === 'dif' ? '<span class="badge-est est-dif"><i class="fas fa-exchange-alt"></i> Diferente</span>'
+                : estado === 'rev' ? '<span class="badge-est est-rev" title="No entra en la aprobación masiva"><i class="fas fa-exclamation-triangle"></i> Revisar</span>'
                 : '<span class="badge-est est-sin">Sin NP en ERP</span>';
 
+            // "Revisar" se aprueba solo una por una (sin casilla de selección) y únicamente si hay una NP elegida
             var accion = estado === 'dif'
                 ? '<button type="button" class="btn-aprobar-fila" data-id="' + r.IdRecetas + '"><i class="fas fa-check"></i> Aprobar</button>'
+                : (estado === 'rev' && r.principal)
+                ? '<button type="button" class="btn-revisar-fila" data-id="' + r.IdRecetas + '" title="Aprobación individual con confirmación"><i class="fas fa-search"></i> Revisar y aprobar</button>'
                 : '';
             var check = estado === 'dif'
                 ? '<input type="checkbox" class="chk-fila" data-id="' + r.IdRecetas + '"' + (r.seleccionada ? ' checked' : '') + ' />'
@@ -359,14 +438,14 @@
             return n === 0 ? 'sin' : (n === 1 ? 'una' : 'varias');
         }
 
-        var nombresEstado = { dif: 'Con diferencias', ok: 'Coinciden', sin: 'Sin NP en ERP' };
+        var nombresEstado = { dif: 'Con diferencias', rev: 'Requieren revisión', ok: 'Coinciden', sin: 'Sin NP en ERP' };
         var nombresComposicion = { una: '1 NP', varias: 'Varias NP' };
 
         function render() {
             var texto = ($('#txtBuscar').val() || '').toLowerCase().trim();
-            var cont = { todas: recetas.length, dif: 0, ok: 0, sin: 0 };
+            var cont = { todas: recetas.length, dif: 0, rev: 0, ok: 0, sin: 0 };
             recetas.forEach(function (r) { cont[calcularEstado(r)]++; });
-            $('#kpiTotal').text(cont.todas); $('#kpiDif').text(cont.dif); $('#kpiOk').text(cont.ok); $('#kpiSin').text(cont.sin);
+            $('#kpiTotal').text(cont.todas); $('#kpiDif').text(cont.dif); $('#kpiRev').text(cont.rev); $('#kpiOk').text(cont.ok); $('#kpiSin').text(cont.sin);
 
             // Contadores del segmentado: según la tarjeta de estado activa y la búsqueda
             var base = recetas.filter(function (r) {
@@ -433,7 +512,8 @@
             });
         }
 
-        function aprobar(lista) {
+        // revisar = true: aprobación individual de una fila "Revisar" (muestra los motivos y pide confirmación expresa)
+        function aprobar(lista, revisar) {
             var filas = lista.map(function (r) {
                 var grupo = grupoPropuesto(r);
                 var sec = grupo.filter(function (c) { return c.NP !== r.principal; }).map(function (c) { return c.NP; });
@@ -442,16 +522,27 @@
                     '<td>' + esc(r.Prendas) + ' → <b>' + prendasPropuestas(r).toLocaleString('es-PE') + '</b></td></tr>';
             }).join('');
 
+            var avisoRiesgo = revisar
+                ? '<div style="text-align:left; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px; margin:10px 0; font-size:12.5px; color:#991b1b;">' +
+                  '<b><i class="fas fa-exclamation-triangle"></i> Esta aprobación requiere revisión:</b><br>' +
+                  motivosRevision(lista[0]).map(esc).join('<br>') + '</div>'
+                : '';
+
             Swal.fire({
-                title: lista.length === 1 ? '¿Aprobar el cambio?' : '¿Aprobar ' + lista.length + ' cambios?',
-                html: '<div style="max-height:300px; overflow:auto;"><table class="table table-condensed" style="font-size:12px;">' +
+                title: revisar ? '¿Aprobar este cambio de riesgo?' : (lista.length === 1 ? '¿Aprobar el cambio?' : '¿Aprobar ' + lista.length + ' cambios?'),
+                html: avisoRiesgo +
+                      '<div style="max-height:300px; overflow:auto;"><table class="table table-condensed" style="font-size:12px;">' +
                       '<thead><tr><th>Receta</th><th>NP (principal + grupo)</th><th>Prendas</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
                       '<small style="color:#64748b;">Se guarda el grupo de NP; las prendas son la suma del grupo. Colores e insumos no cambian. ' +
                       'Las fórmulas ya creadas se actualizan con el botón "Sincronizar grupo" en Editar fórmula.</small>',
-                icon: 'question',
+                icon: revisar ? 'warning' : 'question',
                 width: 720,
+                input: revisar ? 'checkbox' : undefined,
+                inputValue: 0,
+                inputPlaceholder: 'Entiendo el riesgo y confirmo que este cambio es correcto',
+                inputValidator: revisar ? function (v) { return v ? null : 'Marque la casilla para confirmar.'; } : undefined,
                 showCancelButton: true,
-                confirmButtonColor: '#16a34a',
+                confirmButtonColor: revisar ? '#b91c1c' : '#16a34a',
                 cancelButtonColor: '#6c757d',
                 confirmButtonText: 'Sí, aprobar',
                 cancelButtonText: 'Cancelar'
@@ -463,7 +554,8 @@
                     return {
                         IdRecetas: r.IdRecetas,
                         NP: r.principal,
-                        Secundarias: grupoPropuesto(r).filter(function (c) { return c.NP !== r.principal; }).map(function (c) { return c.NP; })
+                        Secundarias: grupoPropuesto(r).filter(function (c) { return c.NP !== r.principal; }).map(function (c) { return c.NP; }),
+                        ConfirmaRiesgo: !!revisar
                     };
                 });
                 $.ajax({
@@ -480,6 +572,11 @@
                                 var enGrupo = [x.np].concat(x.secundarias || []);
                                 r.NP = x.np;
                                 r.Prendas = x.prendas;
+                                r.principal = x.np;
+                                // La NP aprobada pasa a ser la referencia (la anterior ya no cuenta para "Revisar")
+                                r.NPReferencia = x.np;
+                                r.VersionReferencia = (candidata(r, x.np) || {}).Version || '';
+                                r.CanceladaReferencia = '';
                                 r.seleccionada = false;
                                 r.Candidatas.forEach(function (c) {
                                     c.EnGrupo = enGrupo.indexOf(c.NP) > -1;
@@ -534,8 +631,8 @@
             // Cambio de principal desde el desplegable o desde la tarjeta
             function cambiarPrincipal(id, np) {
                 var r = buscarReceta(id);
-                r.principal = np;
-                r.incluidas[np] = true;
+                r.principal = np || null; // "" = mantener la NP de la receta (sin propuesta)
+                if (np) r.incluidas[np] = true;
                 render();
             }
             $('#tblSync').on('change', '.sel-np', function () { cambiarPrincipal(parseInt($(this).data('id'), 10), $(this).val()); });
@@ -569,6 +666,10 @@
 
             $('#tblSync').on('click', '.btn-aprobar-fila', function () {
                 aprobar([buscarReceta(parseInt($(this).data('id'), 10))]);
+            });
+
+            $('#tblSync').on('click', '.btn-revisar-fila', function () {
+                aprobar([buscarReceta(parseInt($(this).data('id'), 10))], true);
             });
 
             $('#btnAprobarLote').on('click', function () {

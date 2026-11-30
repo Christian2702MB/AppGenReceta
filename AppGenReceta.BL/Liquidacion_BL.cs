@@ -33,6 +33,14 @@ namespace AppGenReceta.BL
         {
             try
             {
+                // La fórmula copia solo los gramos de la prueba principal: sin marca, los insumos quedarían en 0
+                List<string> sinPrincipal = new VisitaDA().ListarColoresSinPruebaPrincipal(idRecetaOrigen);
+                if (sinPrincipal.Count > 0)
+                {
+                    throw new Exception("No se puede crear la fórmula: en la receta, " + sinPrincipal.Count +
+                        " color(es) tienen pruebas con gramos pero ninguna marcada como envío para producción (" +
+                        string.Join(", ", sinPrincipal) + "). Pida a Desarrollo marcar la prueba de cada color en la receta.");
+                }
                 return new Liquidacion_DA().CrearFormulaDesdeReceta(idRecetaOrigen, usuario);
             }
             catch (Exception ex) { throw ex; }
@@ -218,6 +226,15 @@ namespace AppGenReceta.BL
             try
             {
                 return new Liquidacion_DA().ObtenerSaldosPopup(np, codInsumo, nombreColor, idVisita, idFormula);
+            }
+            catch (Exception ex) { throw ex; }
+        }
+
+        public LIQ_TransicionResultadoBE AnularConsumoFormula(int idOperacion, int idFormula, string motivo, string usuario, string codUsuario)
+        {
+            try
+            {
+                return new Liquidacion_DA().AnularConsumoFormula(idOperacion, idFormula, motivo, usuario, codUsuario);
             }
             catch (Exception ex) { throw ex; }
         }

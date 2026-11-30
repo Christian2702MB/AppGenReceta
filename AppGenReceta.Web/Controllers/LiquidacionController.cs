@@ -385,6 +385,35 @@ namespace AppGenReceta.Web.Controllers
         }
 
         /// <summary>
+        /// Anula un consumo de producción registrado por error (p. ej. producto equivocado) sin retirar el combo.
+        /// Solo usuarios autorizados (los mismos del retiro) y liquidación Activa; el SP deja auditoría.
+        /// </summary>
+        [HttpPost]
+        public JsonResult AnularConsumoLiquidacion(int idOperacion, int idFormula, string motivo)
+        {
+            try
+            {
+                if (Session["NombreUsuario"] == null || Session["Cod_Usuario"] == null)
+                    return Json(new { success = false, message = "Sesión expirada" });
+
+                if (string.IsNullOrWhiteSpace(motivo))
+                    return Json(new { success = false, message = "El motivo es obligatorio." });
+
+                if (!PuedeEliminarFormula())
+                    return Json(new { success = false, message = "Su usuario no está autorizado para anular consumos." });
+
+                string m = motivo.Trim();
+                if (m.Length > 200) m = m.Substring(0, 200);
+                var resultado = bl.AnularConsumoFormula(idOperacion, idFormula, m, Session["NombreUsuario"].ToString(), Session["Cod_Usuario"].ToString());
+                return Json(new { success = resultado.Exito, message = resultado.Mensaje });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
         /// Retira una liquidación (combo) del Control Operativo. Paso previo a eliminar la fórmula.
         /// Solo usuarios autorizados y estado Activa. Si el combo solo tiene consumos propios, el SP los
         /// anula en la misma transacción (validado en LIQ_SP_RetirarFormulaOperacion).

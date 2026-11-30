@@ -212,3 +212,171 @@ Base de conocimiento para no empezar desde cero en futuras sesiones. Agregar una
   * Si la tabla no existe (despliegue sin el script) o falla la consulta, todo se comporta como antes.
   * Para agregar un cliente: `INSERT INTO dbo.AGR_ClientesEspecialesCombo (CodCliente, NombreCliente, Motivo, Usuario) VALUES (...)`.
 * **Prevención:** un dato que viene de una ruta de respaldo no debe mezclarse con el dato principal sin avisar al usuario. Las presentaciones del estilo se registran en el ERP: Producción → Estilos Propios → Presentaciones. La bitácora `Es_EstProPre_Bitacora` solo registra guardados desde esa pantalla (acción "A"), no altas ni bajas.
+
+#### Pruebas de receta sin marcar "envío para producción" (noviembre 2026)
+* **Síntoma:** en Home/VisitaCorregirSCTR, recetas con pruebas cargadas (S/O #02, MUESTRA VENTA…) no tenían el radio de producción marcado en ningún color. Al 17/11/2026 eran 634 colores de 124 recetas.
+* **Causa:**
+  * La marca (`AGR_Insumos_Prueba.EsPrincipal`) es manual y opcional al guardar.
+  * `LIQ_SP_CrearFormulaDesdeReceta` copia solo los gramos de la prueba con `EsPrincipal = 1`. Sin marca, la fórmula se crea con todos los insumos en 0.
+* **Solución:**
+  * `Scripts_SQL/Fix_Marcar_Prueba_Principal_Recetas.sql`: idempotente, con vista previa (`@Aplicar = 0`) y respaldo por lote en `AGR_Insumos_Prueba_BkpPrincipal`. Criterio por color:
+    * A: la única prueba con gramos;
+    * B: la que coincide con STRIKE OFF, o la marcada en otros colores;
+    * C: la última columna con gramos;
+    * D: si ninguna prueba tiene gramos, no se marca.
+  * Bloqueos y avisos en la aplicación (`VisitaDA.ListarColoresSinPruebaPrincipal`):
+    * bloquea la creación de la fórmula desde la receta (`Liquidacion_BL`);
+    * bloquea el cierre de la receta (`VisitaBL`);
+    * avisa al guardar la receta (`VisitaCorregirSCTR.js`).
+* **Prevención:**
+  * **Cierre de recetas:** ninguna receta se ha cerrado nunca (`EstaCerrado` NULL y `FechaCierre` vacía en las 572). Una validación que se aplique solo al cerrar no protege nada; hay que validar donde se usa el dato.
+  * **Orden de las pruebas:** "última prueba" significa la columna de más a la derecha, en el orden de `MIN(IdPrueba)` dentro de la receta. No es el número del nombre: MUESTRA VENTA puede ir después de S/O #02. Es la misma regla que aplica `EditarFormula.js` al cargar.
+  * **Ejecución del script:** las pruebas se borran y reinsertan al guardar la receta (`DELETE` en el SP de guardado). Hay que correr el script cuando nadie tenga recetas abiertas.
+* **Reversión (20/11/2026):** el lote del 17/11/2026 16:32 (1892 filas: A 1596, B 39, C 257) se revirtió con `Scripts_SQL/Revertir_Marcar_Prueba_Principal_Recetas.sql`.
+  * Se revirtieron 1798 filas por el respaldo; el total de pruebas marcadas pasó de 2519 a 721.
+  * Las 94 restantes ya no existían con el mismo `IdPrueba`: sus recetas (30, 31, 120 y 143) se habían vuelto a guardar con las marcas del script. Como antes del lote esos colores no tenían ninguna marca, se desmarcaron también (94 filas; detalle en `Doc/Marcas quitadas en reversion - 2026-11-20.csv`). Estado final: 627 pruebas marcadas y ningún color del lote con marca.
+  * La tabla `AGR_Insumos_Prueba_BkpPrincipal` se conserva.
+  * Los bloqueos de la aplicación siguen activos: sin marca, no se cierra la receta ni se crea la fórmula. Si el marcado masivo no se va a repetir, la marca debe hacerla Desarrollo en pantalla.
+
+#### Recetas creadas en modo ITEM sin estilo (noviembre 2026)
+* **Síntoma:** en Home/MantenimientoVisitas, 39 recetas (25 de Tommy Bahama) salen con la columna "Estilo / Propio" vacía. Sin ese dato no se les puede asignar NP.
+* **Causa:**
+  * En modo ITEM (`Visita.js`) se omite la validación de estilos. Si el ERP no devuelve estilos para el ítem, la receta se guarda con `Estilo` y `EstiloPropio` en blanco.
+  * La NP depende del estilo: `AGR_SP_CandidatasNPReceta` y `AGR_SP_GuardarGrupoNPReceta` parten de `AGR_Recetas.EstiloPropio`.
+  * La pantalla de edición no lo corrige: `USP_ACTUALIZAR_RECETA_SCTR_XML` tiene el estilo comentado, los campos son `readonly` y el SP borra y reinserta colores e insumos.
+* **Solución:**
+  * `Scripts_SQL/Asignar_Estilo_Receta.sql` (lo ejecuta el usuario en SSMS): tabla de auditoría `AGR_RecetasCambiosEstilo`, `AGR_SP_SugerirEstiloReceta` y `AGR_SP_AsignarEstiloReceta`.
+  * Botón "Asignar estilo" en MantenimientoVisitas para Administrador y Editor (`Mantenimiento.js`, función `asignarEstilo`). El servidor valida el rol (`HomeController.PuedeAsignarEstilo`).
+  * Sugerido:
+    * por ítem, con `ES_ESTPROCOMP` + `TG_ESTCLIEST`;
+    * si el ítem no da ninguno, por cliente y temporada con el combo coincidente en `ES_ESTPROPRE.DES_PRESENT`;
+    * confianza Alta = combo y temporada coinciden; Media = coincide uno; Baja = solo el ítem.
+  * Nunca se asigna sin que el usuario confirme. La receta debe estar abierta y sin estilo; el `UPDATE` solo toca `Estilo`, `EstiloPropio` y `FechaUpdate`.
+* **Prevención:**
+  * `TG_ESTCLIEST` repite filas por temporada y código de cliente: usar `DISTINCT`/`GROUP BY` al sugerir.
+  * Un mismo nombre de cliente tiene varios códigos (`tg_cliente`): comparar con `IN`/`EXISTS`, no con un solo código.
+  * El combo se compara normalizado (sin espacios, guiones ni apóstrofes, en mayúsculas). Un combo que no coincide, como TURBULENCE, baja la confianza a Media y exige revisar.
+  * Con el sugerido por ítem, 34 de 39 recetas tenían un único estilo; 2 solo se resolvieron por cliente y temporada.
+  * Tras asignar el estilo, la NP se aprueba en Home/SincronizarNPRecetas.
+
+#### Búsqueda rápida que filtraba solo el rango de fechas, y listado que dibujaba todo (noviembre 2026)
+* **Síntoma:** en Home/MantenimientoVisitas, la búsqueda rápida no encontraba recetas que sí existen. Con el rango por defecto de 3 meses, "Tommy Bahama" daba 50 de 183, "sin estilo" 11 de 39 y "A8750" ninguna de 2. Con varias palabras ("tommy white") daba 0 aunque hubiera 22. La primera corrección (buscar en todo el historial y devolver hasta 1000 filas) no se aceptó: cargar todo hace lenta la búsqueda.
+* **Causa:**
+  * Dos filtros con modelos distintos bajo una sola barra: las fechas las aplica el servidor (`SP_VISITA_LISTAR_MANTENIMIENTO`) y el texto lo filtraba `filtrarTablaGlobal` en el navegador, solo sobre las filas ya cargadas.
+  * El JS exigía el texto completo dentro de una sola celda, no distinguía tildes ni recortaba espacios al borde, y fallaba con `TypeError` si el rango no tenía recetas (la tabla no se dibuja). La NP no es una columna visible, así que no se podía buscar.
+  * **El costo no estaba en SQL:** el listado y la búsqueda responden en 5-15 ms (586 filas, 232 KB, solo índice por clave). Lo que pesa es dibujar cada fila (~46 etiquetas HTML con botones, menú y atributos `data-*`): con 584 filas son miles de nodos y varios MB de HTML (estimado, no medido), y cada búsqueda recargaba toda la página.
+* **Solución:**
+  * `AGR_SP_ListarRecetasMantenimientoPag` (`Scripts_SQL/Buscar_Recetas_Mantenimiento.sql`, lo ejecuta el usuario en SSMS; elimina `AGR_SP_BuscarRecetasMantenimiento`, la versión sin paginar). Devuelve el total y solo la página pedida (50 filas); si la página no existe, devuelve la última.
+    * Sin texto filtra por rango de fechas. Con texto busca en todo el historial e ignora las fechas.
+    * Hasta 5 palabras, cada una en cualquier campo (cliente, temporada, estilos, combo, ítem, NP, fecha dd/mm/aaaa y "Sin estilo"), sin distinguir mayúsculas ni tildes (`COLLATE Latin1_General_CI_AI`). Los comodines de LIKE se escapan en `VisitaDA`.
+    * Paginación compatible con nivel 80: tabla temporal con `IDENTITY`, sin `OFFSET/FETCH` ni `ROW_NUMBER`.
+  * La pantalla pide la tabla por AJAX (`HomeController.MantenimientoVisitasTabla` → vista parcial `_TablaMantenimiento.cshtml`) con una pausa de 0,4 s al escribir. Se descartan las respuestas viejas, y Enter, Filtrar y el cambio de fechas funcionan sin recargar. La URL conserva fechas, texto y página.
+  * No se modificó `SP_VISITA_LISTAR_MANTENIMIENTO`: el desplegado puede diferir del repo.
+  * La papelera sigue por rango, sin paginar, con filtro instantáneo corregido (por palabras, sin tildes, con la tabla ausente protegida).
+* **Prevención:**
+  * Antes de optimizar, medir: aquí SQL tardaba 5-15 ms y el costo era el HTML. No agregar índices ni cambiar consultas sin medir.
+  * No cargar ni dibujar todo para filtrar en el navegador: paginar en el servidor y devolver el total. Con búsqueda, el alcance no debe depender de un filtro previo, o debe decir claramente en qué conjunto busca.
+  * Un filtro de texto debe partir en palabras y buscar cada una en toda la fila, no el texto completo en una celda.
+  * Los scripts de la pantalla deben tolerar que la tabla no exista (`Model.Count == 0`).
+  * El SP se puede probar sin crearlo: reemplazar el encabezado por `DECLARE`/`SET` y ejecutar el cuerpo como consulta. Así se comprobaron totales, orden y ajuste de página fuera de rango.
+  * El JS del paginado se probó con `jsdom` y un servidor falso (pausa, respuestas viejas, paginador, errores 401 y 500).
+  * Despliegue: ejecutar primero el script SQL y luego publicar BE, DA, BL y Web con las dos vistas. Si el SP aún no existe (error 2812), la pantalla vuelve al listado anterior por rango, sin búsqueda global ni paginación, en vez de caerse.
+
+#### Rediseño del listado de recetas: encabezado fijo, colores por cliente y vista previa sin servidor (noviembre 2026)
+* **Contexto:** el listado de Home/MantenimientoVisitas se veía pesado (encabezado de 1.2 rem, bordes en todas las celdas, acciones sin jerarquía). Se rediseñó como tabla refinada, sin cambiar columnas ni lógica: filtros en tarjeta, cliente con inicial de color, estilo cliente y propio en etiquetas ("Sin estilo" en ámbar con la fila resaltada), fecha relativa con la completa debajo, acciones de color por tipo con ayuda al pasar el cursor, y paginador y estado vacío nuevos.
+* **Decisiones no obvias:**
+  * **Ancho de la página:** el layout pone el contenido en `.container.main-container`, que Bootstrap 3 fija en 1170 px desde los 1200 px de pantalla. Con 7 columnas la tabla quedaba 29 px más ancha y aparecía scroll horizontal. Se amplió el contenedor solo en esta vista (`width: auto; max-width: 1600px`, dentro de `@media (min-width: 1200px)`, escrito `@@media` en la vista) y se ajustaron los rellenos de celda, el mínimo de la columna Cliente y el tamaño de las acciones. Medido con la maqueta: sin desborde de 1280 a 1920 px. Como el CSS vive en la vista, el resto de pantallas sigue igual.
+  * **NP en el listado:** va en la columna "Ítem / NP" (segunda línea), no en una columna aparte: una columna más vuelve a producir scroll horizontal por debajo de ~1400 px. `AGR_Recetas.NP` no guarda solo NP. Al 20/11/2026 había 398 NP reales (Q8296, O9004), 141 "S/O" o vacías y marcadores de etapa escritos en el mismo campo: PROTO, M.V, MV, PS, PP. S, TESTING. La vista los separa (`TipoNP`): NP real en azul, etapa con borde punteado y "Sin NP" en gris. No asumir que todo valor de `NP` es una orden de producción.
+  * **Encabezado de dos filas (Sincronizar NP):** tenía `position: sticky; top: 0` en cada `th`. Al bajar, la segunda fila (NP / Prendas) se montaba sobre la primera y dejaba un hueco por donde se veían las filas de datos. La solución fue fijar el `<thead>` completo (`thead { position: sticky; top: 0 }`), que apila las filas solo, sea cual sea su altura. Además, la tabla pasó a `border-collapse: separate`, con borde derecho e inferior por celda: con bordes colapsados el borde pertenece a la tabla, no viaja con el encabezado y dejaba una franja de 2 px transparente. Medido en la maqueta: 128 píxeles del encabezado mostraban datos antes y 0 después. La misma vista también amplía su contenedor a 1600 px.
+  * **Encabezado fijo:** `position: sticky` se pega al contenedor con scroll más cercano. `.table-responsive` de Bootstrap 3 (`overflow-x: auto`) se convierte en ese contenedor y rompe el efecto, así que dentro de `.contenedor-tabla-scroll` se deja con `overflow: visible`.
+  * **Estilos antiguos:** `.table thead th` traía `font-size: 1.2rem !important` y `padding: 18px !important`. Para sobreescribir hay que subir la especificidad (`.contenedor-tabla-scroll .tabla-recetas thead th`) y repetir `!important`.
+  * **Color por cliente:** se calcula con un hash estable (`MatizCliente`, multiplicador 5 y semilla 17, matices de 10 en 10). Con multiplicador 31 los 14 clientes caían 5 en rosados y 4 en naranjas; se eligió la semilla que separa a los que comparten inicial (Tommy, Travis y Tuckernuck). Los clientes nuevos reciben un color estable, pero no garantizado distinto.
+  * **Fecha relativa:** se calcula en la vista con `DateTime.Today`. La fecha completa se deja siempre visible debajo, porque la papelera filtra por el texto de la celda y porque la relativa no sirve para auditar.
+  * **Sin `@` suelto en el CSS:** en Razor las `@media` y `@keyframes` se escriben `@@media` y `@@keyframes`.
+* **Prevención:**
+  * Para revisar un cambio visual sin levantar el sitio (necesita sesión): maqueta HTML con el CSS real de la vista y filas reales de la base, y captura con `msedge --headless=new --screenshot`. Sirve para comparar roles, búsqueda y estado vacío antes de publicar.
+  * Compilar una copia en una ruta corta (por ejemplo `%TEMP%\bge`): bajo la ruta larga del scratchpad, MSBuild no encuentra los paquetes NuGet por el límite de 260 caracteres y avisa que faltan.
+  * El servidor de compilación de Roslyn (`VBCSCompiler`) retiene la copia; hay que detenerlo antes de borrarla.
+
+#### Editar una receta borraba la NP aprobada: Matizados no veía espalda ni etiqueta (noviembre 2026)
+* **Síntoma:** correo de Matizados del 23/11/2026. En Liquidación → Fórmula desde Receta, la NP J1759 (Tommy Bahama, A8981, VANILLA ICE) solo traía el delantero, aunque la prenda lleva espalda y etiqueta.
+* **Causa:**
+  * Cada ubicación es una receta distinta con su propio ítem: delantero ES044393 (receta 118), espalda ES083063 (145), escote interior, que es la "etiqueta", ES083640 (672). Cada una genera su propia fórmula.
+  * `LIQ_SP_ListarRecetasParaFormula` solo lista recetas con `LEN(NP) = 5`. La espalda tenía "S/O" y la etiqueta "M.V".
+  * La espalda sí tenía J1759 aprobada desde el 26/10 (`AGR_RecetasCambiosNP` y grupo activo en `AGR_RecetasNP`). El 23/11 a las 10:13 se guardó desde la edición de recetas y `USP_ACTUALIZAR_RECETA_SCTR_XML` escribió NP y prendas con lo que traía el campo "NP - MV" ("S/O", 14). Es el mismo campo que Desarrollo usa para la etapa de muestra (MV, PP. S, PROTO).
+  * No era un caso aislado: 9 recetas con NP aprobada estaban pisadas (145, 618, 647, 653, 654, 656, 657, 659 y 662).
+  * La etiqueta (672) nunca tuvo NP aprobada, aunque el ERP confirma que J1759 programa ese ítem.
+* **Solución:**
+  * `VisitaBL.ActualizarRecetaCompleta`: si la receta tiene un grupo activo en `AGR_RecetasNP`, guarda la NP principal y la suma de `PrendasCombo` del grupo, no lo que trae el formulario (`VisitaDA.ObtenerNPAprobadaReceta`). No se cambió el SP de guardado, porque el desplegado puede diferir del repo. Si una receta ya estaba pisada, el siguiente guardado la repara.
+  * La edición (`ObtenerRecetaCompleta` → `VisitaBL.ObtenerRecetaParaEdicion`) muestra la NP aprobada y deja NP y prendas en solo lectura, con la nota "NP aprobada (grupo: …). Para cambiarla use Sincronizar NP". `ObtenerRecetaPorId`, que también usa Liquidación, no se tocó.
+  * Datos: el usuario reaprueba en Sincronizar NP la espalda (145), la etiqueta (672) y las demás recetas pisadas.
+* **Prevención:**
+  * `AGR_Recetas.NP` tiene dos dueños: Desarrollo (etapa de muestra) y Sincronizar NP (NP de producción). Una vez aprobada, la NP de producción solo se cambia en Sincronizar NP.
+  * Para detectar recetas pisadas: comparar `AGR_Recetas.NP` con la NP principal activa de `AGR_RecetasNP`.
+  * Pendiente, no aprobado aún:
+    * el filtro de Fórmula desde Receta valida solo el largo (`LEN = 5`), así que "PP. S" y "PROTO" pasan (13 recetas; así nació la fórmula 687 con NP "PP. S");
+    * el listado no muestra qué ubicaciones de una NP faltan.
+
+#### Íconos y cuadros de diálogo no cargaban en PC de planta: librerías desde CDN (noviembre 2026)
+* **Síntoma:** en la PC de Segundo (planta), Mantenimiento de Recetas mostraba los botones de acción como cuadros de color vacíos y las etiquetas sin íconos. En otras PC se veía bien.
+* **Causa:**
+  * Las vistas cargaban librerías desde internet. Desde esa PC, `cdnjs.cloudflare.com` y `cdn.jsdelivr.net` cortan la conexión (`ERR_CONNECTION_RESET` en F12 → Consola y al abrir la URL).
+  * No faltaban solo los íconos (Font Awesome): tampoco cargaban SweetAlert2, así que no abrían los cuadros de eliminar, asignar estilo, cerrar o abrir registro ni las confirmaciones, ni bootstrap-select o select2.
+  * El diseño anterior lo disimulaba porque varios botones tenían texto; el nuevo usa solo íconos.
+  * Inventario al 24/11/2026: unas 30 vistas dependían de CDN (Font Awesome 5.15.3 y 6.0.0, SweetAlert2 @11 sin versión fija y 9.1.5, bootstrap-select, select2, DataTables, jszip, pdfmake, jsPDF, html2canvas, Chart.js, jQuery UI, es6-promise y Google Fonts).
+* **Solución (fase 1, pantallas de Recetas):**
+  * Copias locales en `Content/lib/<librería>-<versión>/`, con las mismas versiones que se usaban. SweetAlert2 "@11" quedó fijado en 11.26.25, el archivo idéntico (comparado byte a byte) a lo que entregaba el CDN ese día. Detalle en `Content/lib/LEEME.txt`.
+  * Vistas: `_Layout`, `Home/Index` (login), `MenuProveedor`, `MantenimientoVisitas`, `Visita`, `VisitaCorregirSCTR` y `SincronizarNPRecetas` usan `@Url.Content("~/Content/lib/...")`. Se cambiaron 21 referencias.
+  * Los 32 archivos están registrados en `AppGenReceta.Web.csproj`. Sin eso no se publican.
+  * `Web.config`: `mimeMap` para `.woff2` y `.woff` con `remove` previo, porque algunos IIS no sirven `.woff2` y sin el `remove` daría error de entrada duplicada.
+  * Verificado con IIS Express y Edge con los CDN bloqueados (`--host-resolver-rules`): Font Awesome sólido y regular, `Swal` v11.26.25, `selectpicker`, `select2` y `Promise` disponibles; fuentes servidas como `font/woff2` y `font/woff`.
+* **Prevención:**
+  * No enlazar librerías de CDN en vistas nuevas: copiarlas a `Content/lib` con la versión en el nombre de la carpeta y registrarlas en el `.csproj`.
+  * No usar versiones abiertas (`@11`): cambian solas.
+  * Desde la consola de esta PC, cdnjs también corta la conexión (curl o PowerShell), aunque Edge sí lo carga por el proxy del sistema. Para descargar librerías se usó el paquete npm vía jsdelivr.
+  * Pendiente (fase 2): Liquidación, Insumo Estampado, Consumo Adicional, Movimientos, Proveedor y Logística siguen con CDN.
+  * El login devuelve 500 al ejecutar la app en IIS Express local, también con el `Web.config` original. Es del entorno local, no de este cambio; para probar recursos estáticos, pedirlos antes que una página MVC.
+
+#### Sincronizar NP: aprobación masiva podía cambiar una NP de producción por una contramuestra (noviembre 2026)
+* **Síntoma:** en Home/SincronizarNPRecetas, filas "Diferente" con la advertencia "El item … no figura en esta NP" podían aprobarse por accidente con "Seleccionar todo" + "Aprobar seleccionadas" (151 a la vez). En recetas con I9334 (1,293 prendas) la propuesta era Q7959, una contramuestra de 4 prendas.
+* **Causa:**
+  * I9334, I9304 e I9303 se aprobaron el 26/10/2026 y el ERP les puso `FEC_CANCELACION` el 28 y el 31/10. `AGR_SP_CandidatasNPReceta` descarta las NP canceladas, así que la principal aprobada dejaba de ser candidata y la pantalla elegía la siguiente: muestra o contramuestra.
+  * La advertencia del ítem era solo texto: la fila seguía en la selección masiva.
+  * En el ERP, la cancelación puede significar NP cerrada o anulada; no se puede decidir automáticamente.
+* **Solución:**
+  * Estado **"Revisar"** (y tarjeta "Requieren revisión") cuando la aprobación:
+    * deja una NP de producción que ya no está vigente;
+    * usa una principal sin el ítem de la receta;
+    * o reemplaza una NP de producción por una muestra o contramuestra (versión M o C).
+  * Si la NP aprobada ya no está vigente, no se propone otra: el selector queda en "Mantener …" y se elige a mano solo si corresponde.
+  * Las filas "Revisar" no tienen casilla, no entran en "Seleccionar todo" ni en el lote. Se aprueban una por una con "Revisar y aprobar", que muestra los motivos y exige marcar "Entiendo el riesgo".
+  * Servidor: `HomeController.AprobarNPRecetas` rechaza estas aprobaciones si no llega `ConfirmaRiesgo`, usando `VisitaBL.MotivosRevisionNP`. La misma regla está en el JS (`motivosRevision`); se verificó que coinciden en las 862 combinaciones receta × NP candidata.
+  * `Scripts_SQL/Sincronizar_NP_Revision.sql` agrega al SP la "NP de referencia" (aprobada o actual) con su versión y fecha de cancelación. Sin el script la aplicación funciona igual, pero el mensaje no muestra la fecha.
+  * Con datos al 25/11/2026: 130 "Diferente" (aprobación normal) y 21 "Revisar" (20 NP aprobadas canceladas y 1 sin el ítem).
+* **Prevención:**
+  * Una NP aprobada puede dejar de ser candidata después: comparar siempre con la NP de referencia, no solo con las candidatas vigentes.
+  * Una regla que protege datos debe estar también en el servidor, no solo en la pantalla.
+  * Si se cambia la regla en C# o en JS, actualizar ambas.
+
+#### Anular un consumo de producción registrado por error (noviembre 2026)
+* **Síntoma:** Matizados registró 19 consumos con el producto equivocado en la espalda de J1759 (fórmula 695, Activa, 25/11/2026) y pidió "eliminarlos" para registrarlos de nuevo. "Retirar de Operaciones" respondía "Tiene movimientos históricos sin combo asignado… Solicite el retiro a Sistemas".
+* **Causa:**
+  * No existía cómo anular un consumo puntual de producción: el botón Anular solo existía para consumos de Desarrollo (receta), y Retirar saca todo el combo de operación.
+  * El bloqueo del retiro era un falso positivo: `LIQ_FN_BloqueoRetiroFormula` contaba 6 consumos de Desarrollo de la receta 618 (IdFormula e Item nulos, color COCOA DUSK, que también es un color de la espalda) como "movimientos históricos compartidos". Pendiente, no aprobado: excluir de la regla los `Consumo Desarrollo` con `IdVisita`.
+* **Solución:**
+  * Anular, no borrar: el consumo pasa a `Consumo Anulado` y el stock vuelve solo a su fuente, porque se calcula sumando movimientos.
+  * `Scripts_SQL/Anular_Consumo_Liquidacion.sql`: tabla `LIQ_AnulacionesConsumo` (auditoría con el estado anterior completo; el `Motivo` de la fila se recorta a 250 caracteres al anteponer "ANULADO:…") y SP `LIQ_SP_AnularConsumoFormula`. El SP:
+    * exige usuario autorizado `ELIMINAR_FORMULA` y motivo;
+    * solo anula `Consumo` de la fórmula indicada, con la fórmula Activa o Creada, no retirada ni eliminada;
+    * corre en una transacción con bloqueo de la fila de la fórmula.
+  * Liquidación de Insumos → modal de consumo → Histórico: columna "Acción" con "Anular" para los autorizados (`LiquidacionController.AnularConsumoLiquidacion`). No aparece en consumos de Desarrollo ni de otra fórmula, ni con la liquidación En Proceso.
+  * Caso puntual: `Scripts_SQL/Anular_Consumos_F695_J1759_Espalda.sql`.
+    * Tiene vista previa, valida 19 líneas y 14,830.65 g, y no aplica si algo cambió.
+    * Es idempotente y deja auditoría con `Origen = 'Script Sistemas'`.
+    * Incluye la reversión desde la auditoría.
+* **Prevención:**
+  * Probar la lógica de SP y scripts de datos sin tocar producción: copiar las filas a tablas temporales de la sesión (`SELECT … INTO #Tabla`) y ejecutar el cuerpo apuntando a esas copias.
+  * Auditoría de que lo anulado no suma (30/11/2026): se revisaron los 31 objetos de la base que leen `LIQ_OperacionesDetalle` (sin copias `_BK`) y el SQL en línea de la capa DA. Todas las sumas filtran en positivo (`TipoOperacion IN ('Consumo', 'Consumo Desarrollo')`, `= 'Ajuste'`...); ninguna incluye `Consumo Anulado`. Las únicas con `<>`/`NOT IN` lo excluyen a propósito (bloqueo de retiro y `LIQ_FN_FormulaTieneMovimientos`). Con la fórmula 695 (19 consumos anulados) el stock del sistema coincidió con el cálculo independiente en 4 insumos, y el Control Operativo mostró consumo 0 en sus 36 insumos.
+  * Defecto encontrado y corregido: la columna `Trazabilidad` (último `Motivo` del insumo) tomaba cualquier operación y mostraba el texto "ANULADO: ..." completo. Ahora ignora `Consumo Anulado` (`Liquidacion_DA.ObtenerLiquidacionesConsolidadas`). Es solo texto: no afectaba cantidades.
+  * Prevención: toda consulta nueva sobre `LIQ_OperacionesDetalle` debe filtrar los tipos que quiere sumar; nunca `<> 'Ajuste'` ni sin filtro. Un SQL en línea dentro de una cadena `@"..."` de C# no puede llevar comillas dobles, ni en los comentarios.
+  * Solo asandoval y NGABRIEL tienen `ELIMINAR_FORMULA` (27/11/2026). Si Matizados (Yobana) debe anular sola, hay que autorizarla, lo que también le permite retirar y eliminar fórmulas.

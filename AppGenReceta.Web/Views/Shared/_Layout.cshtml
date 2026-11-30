@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google" content="notranslate">
     <title>@ViewBag.Title - Hialpesa</title>
+    <link rel="icon" type="image/svg+xml" href="@Url.Content("~/Content/img/favicon.svg")" />
+    <link rel="alternate icon" href="@Url.Content("~/favicon.ico")" />
     <link rel="preconnect" href="r">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet"></noscript>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet" />
+    <link href="@Url.Content("~/Content/lib/fontawesome-6.0.0/css/all.min.css")" rel="stylesheet" />
     @Styles.Render("~/bundles/css")
 
     <style>

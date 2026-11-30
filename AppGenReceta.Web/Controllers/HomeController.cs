@@ -138,49 +138,106 @@ namespace AppGenReceta.Web.Controllers
 
         [HttpGet]
         [NoCache]
-        public ActionResult MantenimientoVisitas(string start = null, string end = null, bool verEliminados = false)
+        public ActionResult MantenimientoVisitas(string start = null, string end = null, bool verEliminados = false, string q = null, int pagina = 1)
         {
-            VisitaBL visitaBL = new VisitaBL();
-            List<VisitaBE> lstVisitas;
             try
             {
-                if (Session["Usuario"] != null)
-                {
-                    ViewBag.Usuario = Session["NombreUsuario"];
-                    ViewBag.Correo = Session["CorreoUsuario"];
-                    ViewBag.CabeceraRuc = Session["CabeceraRuc"];
-
-                    // Configurar fechas por defecto si no son provistas
-                    if (string.IsNullOrEmpty(start)) start = DateTime.Now.AddMonths(-3).ToString("yyyy-MM-dd");
-                    if (string.IsNullOrEmpty(end)) end = DateTime.Now.ToString("yyyy-MM-dd");
-
-                    ViewBag.FechaInicio = start;
-                    ViewBag.FechaFin = end;
-                    ViewBag.VerEliminados = verEliminados;
-
-                    // Formatear a dd/MM/yyyy para la Base de Datos
-                    string fechaInicioDB = DateTime.ParseExact(start, "yyyy-MM-dd", null).ToString("dd/MM/yyyy");
-                    string fechaFinDB = DateTime.ParseExact(end, "yyyy-MM-dd", null).ToString("dd/MM/yyyy");
-
-                    if (verEliminados && Session["RolUsuario"] != null && Session["RolUsuario"].ToString() == "Administrador")
-                    {
-                        lstVisitas = visitaBL.ListarRecetasEliminadas(fechaInicioDB, fechaFinDB);
-                    }
-                    else
-                    {
-                        lstVisitas = visitaBL.ListarRecetasGeneradas(fechaInicioDB, fechaFinDB);
-                    }
-                }
-                else
-                {
+                if (Session["Usuario"] == null)
                     return RedirectToAction("Index", "Home");
-                }
-                return View(lstVisitas);
+
+                ViewBag.Usuario = Session["NombreUsuario"];
+                ViewBag.Correo = Session["CorreoUsuario"];
+                ViewBag.CabeceraRuc = Session["CabeceraRuc"];
+
+                return View(CargarListadoMantenimiento(start, end, verEliminados, q, pagina));
             }
             catch (Exception ex)
             {
                 throw ex;
             }
+        }
+
+        /// <summary>
+        /// Fragmento HTML con la barra de resultados, la tabla y el paginador. Lo pide el JS de Mantenimiento de Recetas
+        /// al buscar, cambiar de fechas o de página, sin recargar toda la pantalla.
+        /// </summary>
+        [HttpGet]
+        [NoCache]
+        public ActionResult MantenimientoVisitasTabla(string start = null, string end = null, string q = null, int pagina = 1)
+        {
+            if (Session["Usuario"] == null)
+                return new HttpStatusCodeResult(401, "Sesión expirada.");
+            try
+            {
+                return PartialView("_TablaMantenimiento", CargarListadoMantenimiento(start, end, false, q, pagina));
+            }
+            catch (Exception ex)
+            {
+                return new HttpStatusCodeResult(500, ex.Message.Replace("\r", " ").Replace("\n", " "));
+            }
+        }
+
+        private const int TamPaginaMantenimiento = 50;
+
+        /// <summary>
+        /// Carga el listado de Mantenimiento de Recetas y deja en ViewBag lo que necesita la vista.
+        /// Recetas activas: una página de 50 filas. Sin texto filtra por rango de fechas; con texto busca en todo
+        /// el historial e ignora las fechas. Papelera (solo Administrador): todo el rango, sin paginar.
+        /// </summary>
+        private List<VisitaBE> CargarListadoMantenimiento(string start, string end, bool verEliminados, string q, int pagina)
+        {
+            VisitaBL visitaBL = new VisitaBL();
+
+            // Fechas por defecto (últimos 3 meses) o las enviadas por la UI; un valor inválido vuelve al por defecto
+            DateTime desde, hasta;
+            if (!DateTime.TryParseExact(start, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out desde))
+                desde = DateTime.Now.AddMonths(-3);
+            if (!DateTime.TryParseExact(end, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out hasta))
+                hasta = DateTime.Now;
+
+            ViewBag.FechaInicio = desde.ToString("yyyy-MM-dd");
+            ViewBag.FechaFin = hasta.ToString("yyyy-MM-dd");
+
+            // Formatear a dd/MM/yyyy para la Base de Datos
+            string fechaInicioDB = desde.ToString("dd/MM/yyyy");
+            string fechaFinDB = hasta.ToString("dd/MM/yyyy");
+
+            q = (q ?? "").Trim();
+            if (q.Length > 100) q = q.Substring(0, 100);
+            ViewBag.Texto = q;
+
+            bool esPapelera = verEliminados && Session["RolUsuario"] != null && Session["RolUsuario"].ToString() == "Administrador";
+            ViewBag.VerEliminados = esPapelera;
+
+            if (esPapelera)
+            {
+                List<VisitaBE> eliminadas = visitaBL.ListarRecetasEliminadas(fechaInicioDB, fechaFinDB);
+                ViewBag.Paginado = false;
+                ViewBag.Total = eliminadas.Count;
+                return eliminadas;
+            }
+
+            PaginaRecetasBE p;
+            try
+            {
+                p = visitaBL.ListarRecetasMantenimientoPaginado(fechaInicioDB, fechaFinDB, q, pagina < 1 ? 1 : pagina, TamPaginaMantenimiento);
+            }
+            catch (System.Data.SqlClient.SqlException ex) when (ex.Number == 2812)
+            {
+                // 2812 = el procedimiento no existe: el script Buscar_Recetas_Mantenimiento.sql aún no se ejecutó.
+                // Se mantiene el listado anterior por rango (sin búsqueda global ni paginación) para no dejar la pantalla caída.
+                List<VisitaBE> porRango = visitaBL.ListarRecetasGeneradas(fechaInicioDB, fechaFinDB);
+                ViewBag.Texto = "";
+                ViewBag.Paginado = false;
+                ViewBag.Total = porRango.Count;
+                return porRango;
+            }
+            ViewBag.Paginado = true;
+            ViewBag.Total = p.Total;
+            ViewBag.Pagina = p.Pagina;
+            ViewBag.TamPagina = p.TamPagina;
+            ViewBag.TotalPaginas = p.TotalPaginas;
+            return p.Items;
         }
 
         [HttpGet]
@@ -189,8 +246,9 @@ namespace AppGenReceta.Web.Controllers
             try
             {
                 VisitaBL bl = new VisitaBL();
-                // Este método debe obtener la cabecera y llenar la lista de Colores e Insumos
-                VisitaBE entidad = bl.ObtenerRecetaPorId(id);
+                // Cabecera, colores e insumos. Si la receta tiene NP aprobada (Sincronizar NP), trae esa NP y la marca
+                // NPAprobada para que la pantalla deje NP y prendas en solo lectura.
+                VisitaBE entidad = bl.ObtenerRecetaParaEdicion(id);
 
                 return Json(new { success = true, data = entidad }, JsonRequestBehavior.AllowGet);
             }
@@ -923,6 +981,81 @@ namespace AppGenReceta.Web.Controllers
             return Session["RolUsuario"] != null && Session["RolUsuario"].ToString() == "Administrador";
         }
 
+        // ==========================================
+        // ASIGNAR ESTILO A RECETAS SIN ESTILO (Administrador y Editor)
+        // ==========================================
+        private bool PuedeAsignarEstilo()
+        {
+            string rol = Session["RolUsuario"] != null ? Session["RolUsuario"].ToString() : "";
+            return rol == "Administrador" || rol == "Editor";
+        }
+
+        [HttpGet]
+        public JsonResult ListarSugerenciasEstilo(int id)
+        {
+            try
+            {
+                if (!PuedeAsignarEstilo())
+                    return Json(new { success = false, message = "No tiene permisos para asignar estilos." }, JsonRequestBehavior.AllowGet);
+
+                var lista = new VisitaBL().ListarSugerenciasEstilo(id);
+                return Json(new { success = true, data = lista }, JsonRequestBehavior.AllowGet);
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
+        }
+
+        /// <summary>
+        /// Búsqueda manual de pares (estilo cliente, estilo propio) por texto, para cuando el sugerido no alcanza.
+        /// </summary>
+        [HttpGet]
+        public JsonResult BuscarParesEstilo(string q)
+        {
+            try
+            {
+                if (!PuedeAsignarEstilo())
+                    return Json(new { success = false, message = "No tiene permisos para asignar estilos." }, JsonRequestBehavior.AllowGet);
+
+                q = (q ?? "").Trim();
+                if (q.Length < 3)
+                    return Json(new { success = true, data = new List<EstiloBE>() }, JsonRequestBehavior.AllowGet);
+
+                var bl = new VisitaBL();
+                var pares = bl.BuscarEstilosInversoAjax(q, true)
+                    .Concat(bl.BuscarEstilosInversoAjax(q, false))
+                    .GroupBy(e => e.CodEstiloCliente + "|" + e.CodEstiloPropio)
+                    .Select(g => g.First())
+                    .Take(30)
+                    .Select(e => new { CodEstiloCliente = e.CodEstiloCliente, CodEstiloPropio = e.CodEstiloPropio })
+                    .ToList();
+                return Json(new { success = true, data = pares }, JsonRequestBehavior.AllowGet);
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
+        }
+
+        [HttpPost]
+        public JsonResult AsignarEstiloReceta(int id, string estilo, string estiloPropio)
+        {
+            try
+            {
+                if (!PuedeAsignarEstilo())
+                    return Json(new { success = false, message = "Acceso denegado. Solo Administrador o Editor pueden asignar estilos." });
+
+                string usuario = Session["Cod_Usuario"] != null ? Session["Cod_Usuario"].ToString() : (Session["NombreUsuario"] != null ? Session["NombreUsuario"].ToString() : "SISTEMA");
+                ResultadoOperacionBE r = new VisitaBL().AsignarEstiloReceta(id, estilo, estiloPropio, usuario);
+                return Json(new { success = r.Exito, message = r.Mensaje });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
         [NoCache]
         public ActionResult SincronizarNPRecetas()
         {
@@ -969,6 +1102,11 @@ namespace AppGenReceta.Web.Controllers
             public string NP { get; set; }
             /// <summary>NP secundarias del grupo (pueden venir vacías).</summary>
             public List<string> Secundarias { get; set; }
+            /// <summary>
+            /// True solo cuando la persona aprobó una fila "Revisar" una por una y marcó "Entiendo el riesgo".
+            /// Sin esto, el servidor rechaza las aprobaciones con motivos de revisión (VisitaBL.MotivosRevisionNP).
+            /// </summary>
+            public bool ConfirmaRiesgo { get; set; }
         }
 
         [HttpPost]
@@ -988,6 +1126,22 @@ namespace AppGenReceta.Web.Controllers
                 {
                     var secundarias = i.Secundarias ?? new List<string>();
                     ResultadoOperacionBE r;
+
+                    // Aprobaciones de riesgo (NP cerrada, sin el ítem o producción → muestra): solo una por una y con confirmación
+                    if (!i.ConfirmaRiesgo)
+                    {
+                        List<string> motivos = bl.MotivosRevisionAprobacionNP(i.IdRecetas, i.NP);
+                        if (motivos.Count > 0)
+                        {
+                            r = new ResultadoOperacionBE
+                            {
+                                Exito = false,
+                                Mensaje = "Requiere revisión individual: " + string.Join(" ", motivos)
+                            };
+                            return new { idRecetas = i.IdRecetas, np = i.NP, secundarias = secundarias, exito = r.Exito, mensaje = r.Mensaje, prendas = r.Valor };
+                        }
+                    }
+
                     try
                     {
                         // Guarda el grupo completo: principal + secundarias, prendas = suma del grupo

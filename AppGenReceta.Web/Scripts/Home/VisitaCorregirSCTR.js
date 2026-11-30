@@ -534,6 +534,19 @@ function cargarDatosParaEdicion(id) {
     });
 }
 
+// Si la receta tiene NP aprobada en Sincronizar NP, NP y prendas quedan en solo lectura: el servidor también
+// las conserva al guardar, así que escribir "S/O", "PP. S" o "M.V" aquí ya no borra la NP de producción.
+function bloquearNPAprobada(d) {
+    $(".ayuda-np-aprobada").remove();
+    if (!d || !d.NPAprobada) return;
+
+    $("#txtNP, #txtPrendasReq").prop("readonly", true).css({ backgroundColor: "#eef2ff", cursor: "not-allowed" })
+        .attr("title", "NP aprobada en Sincronizar NP. Se cambia desde esa pantalla.");
+    var grupo = d.NPGrupoAprobado ? " (grupo: " + $("<div>").text(d.NPGrupoAprobado).html() + ")" : "";
+    $("#txtNP").after('<small class="ayuda-np-aprobada" style="display:block; margin-top:4px; font-size:11.5px; color:#3730a3;">' +
+        '<i class="fas fa-lock"></i> NP aprobada' + grupo + '. Para cambiarla use Sincronizar NP.</small>');
+}
+
 function procesarDatosReceta(res) {
     const d = res.data;
     // Llenar cabecera
@@ -557,6 +570,7 @@ function procesarDatosReceta(res) {
     $("#txtEstilo").val(d.Estilo);
     $("#txtEstiloPropio").val(d.EstiloPropio);
     $("#txtPrendasReq").val(d.PrendasReq);
+    bloquearNPAprobada(d);
     // $("#txtConcepto").val(d.Concepto); // Removido
     // Llenar Radios Horizontales
     $("#txtUbicacion").val(d.Ubicacion);
@@ -829,6 +843,46 @@ function guardarRecetaCompleta() {
         recetaMaster.PruebasGlobales = [];
     }
 
+    // 2. Aviso: colores con pruebas con gramos sin marcar envío para producción.
+    // Sin esa marca, la fórmula creada desde la receta sale con cantidades en 0.
+    let coloresSinMarca = coloresSinPruebaPrincipal();
+    if (coloresSinMarca.length > 0) {
+        Swal.fire({
+            title: 'Falta marcar la prueba de producción',
+            text: 'Estos colores tienen pruebas con gramos, pero ninguna marcada como envío para producción: ' +
+                coloresSinMarca.join(', ') + '. Sin esa marca no se podrá crear la fórmula desde esta receta.',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Volver y marcar',
+            cancelButtonText: 'Guardar de todas formas'
+        }).then((r) => {
+            if (r.dismiss === Swal.DismissReason.cancel) confirmarGuardadoReceta();
+        });
+        return;
+    }
+
+    confirmarGuardadoReceta();
+}
+
+// Nombres de los colores que tienen alguna prueba con gramos y ninguna marcada como principal
+function coloresSinPruebaPrincipal() {
+    let resultado = [];
+    (recetaMaster.Colores || []).forEach(color => {
+        let tieneGramos = false;
+        let tienePrincipal = false;
+        (color.Insumos || color.insumos || []).forEach(insumo => {
+            (insumo.Pruebas || insumo.pruebas || []).forEach(p => {
+                let gramos = parseFloat(p.GramosUDP !== undefined ? p.GramosUDP : p.gramosUDP);
+                if (!isNaN(gramos) && gramos > 0) tieneGramos = true;
+                if (p.EsPrincipal === true || p.esPrincipal === true) tienePrincipal = true;
+            });
+        });
+        if (tieneGramos && !tienePrincipal) resultado.push((color.Nombre || color.NombreColor || '').trim());
+    });
+    return resultado;
+}
+
+function confirmarGuardadoReceta() {
     // 3. Enviar al Servidor mediante AJAX
     Swal.fire({
         title: '¿Guardar Cambios?',

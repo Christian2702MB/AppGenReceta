@@ -5,7 +5,7 @@
     // Si no hay sesión, asumimos el rol de menor privilegio por seguridad
     string rolActual = Session["RolUsuario"] != null ? Session["RolUsuario"].ToString() : "Visualizador";
 }
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet" />
+<link href="@Url.Content("~/Content/lib/fontawesome-5.15.3/css/all.min.css")" rel="stylesheet" />
 
 <style>
     /* 1. Fondo y Contenedor Principal */

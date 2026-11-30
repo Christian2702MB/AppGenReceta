@@ -416,6 +416,41 @@ namespace AppGenReceta.DA
             return rpta;
         }
 
+        /// <summary>
+        /// Grupo de NP aprobado y activo de una receta (AGR_RecetasNP, lo escribe Sincronizar NP).
+        /// Devuelve null si la receta no tiene NP aprobada.
+        /// </summary>
+        public NPAprobadaRecetaBE ObtenerNPAprobadaReceta(int idRecetas)
+        {
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand(@"
+                    SELECT LTRIM(RTRIM(NP)) AS NP, EsPrincipal, ISNULL(PrendasCombo, 0) AS PrendasCombo
+                    FROM dbo.AGR_RecetasNP
+                    WHERE IdRecetas = @IdRecetas AND Activo = 1
+                    ORDER BY EsPrincipal DESC, NP", cnx);
+                cmd.CommandType = CommandType.Text;
+                cmd.Parameters.AddWithValue("@IdRecetas", idRecetas);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    string principal = null;
+                    int prendas = 0;
+                    List<string> nps = new List<string>();
+                    while (dr.Read())
+                    {
+                        string np = dr["NP"].ToString();
+                        if (principal == null && Convert.ToBoolean(dr["EsPrincipal"])) principal = np;
+                        nps.Add(np);
+                        prendas += Convert.ToInt32(dr["PrendasCombo"]);
+                    }
+                    if (principal == null) return null;
+                    return new NPAprobadaRecetaBE { NP = principal, Prendas = prendas, NPs = nps };
+                }
+            }
+        }
+
         public bool EliminarVisita(int id, string comentario, string usuario)
         {
             bool respuesta = false;
@@ -640,36 +675,90 @@ namespace AppGenReceta.DA
                 {
                     while (dr.Read())
                     {
-                        lista.Add(new VisitaBE
-                        {
-                            //Dato = dr["ID_VISITA"].ToString(), // Usamos Dato para el ID temporalmente
-                            //NP = dr["NP"].ToString(),
-                            //Tecnica = dr["TECNICA"].ToString(),
-                            //Concepto = dr["CONCEPTO"].ToString(),
-                            //Ubicacion = dr["UBICACION"].ToString(),
-                            //FechaUDP = dr["FECHA_REGISTRO"].ToString()
-                            hdnIdVisita = Convert.ToInt32(dr["Dato"].ToString()),
-                            Dato = dr["Dato"].ToString(), // ID de la Visita
-
-                            Cliente = dr["Cliente"].ToString(),
-                            Temporada = dr["Temporada"].ToString(),
-                            Estilo = dr["Estilo"].ToString(),
-                            EstiloPropio = dr["EstiloPropio"].ToString(),
-                            ComboCabecera = dr["ComboCabecera"].ToString(),
-                            Item = dr["Item"].ToString(),
-                            // Concepto = dr["Concepto"].ToString(), // <- Desvinculado de cabecera
-                            Operario = dr["OperarioUDP"].ToString(),
-                            Tecnica = dr["Tecnica"].ToString(),
-                            Ubicacion = dr["Ubicacion"].ToString(),
-                            FechaUDP = dr["FechaUDP"].ToString(), // "DD/MM/YYYY"
-                            FechaRegistro = dr["FechaRegistro"].ToString(),
-                            HoraRegistro = dr["HoraRegistro"].ToString(),
-                            NP = dr["NP"].ToString()
-                        });
+                        lista.Add(MapearRecetaMantenimiento(dr));
                     }
                 }
             }
             return lista;
+        }
+
+        /// <summary>
+        /// Una página del listado de Mantenimiento de Recetas (SP AGR_SP_ListarRecetasMantenimientoPag).
+        /// Sin texto filtra por rango de fechas; con texto busca en todo el historial e ignora las fechas.
+        /// El texto se separa en hasta 5 palabras: cada una debe aparecer en alguna parte de la receta,
+        /// sin distinguir mayúsculas ni tildes. El SP devuelve el total y ajusta la página al rango válido.
+        /// </summary>
+        public PaginaRecetasBE ListarRecetasMantenimientoPaginado(string fechaInicio, string fechaFin, string texto, int pagina, int tamPagina)
+        {
+            var resultado = new PaginaRecetasBE { Items = new List<VisitaBE>(), Pagina = 1, TamPagina = tamPagina };
+            string[] palabras = (texto ?? "").Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.AGR_SP_ListarRecetasMantenimientoPag", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@FechaInicio", fechaInicio ?? (object)DBNull.Value);
+                cmd.Parameters.AddWithValue("@FechaFin", fechaFin ?? (object)DBNull.Value);
+
+                for (int i = 0; i < 5; i++)
+                {
+                    object valor = DBNull.Value;
+                    if (i < palabras.Length)
+                    {
+                        string p = palabras[i].Length > 100 ? palabras[i].Substring(0, 100) : palabras[i];
+                        // Escapar los comodines de LIKE para que se busquen como texto literal
+                        valor = p.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]");
+                    }
+                    cmd.Parameters.AddWithValue("@T" + (i + 1), valor);
+                }
+
+                cmd.Parameters.AddWithValue("@Pagina", pagina);
+                cmd.Parameters.AddWithValue("@TamPagina", tamPagina);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    // Resultado 1: total y página real
+                    if (dr.Read())
+                    {
+                        resultado.Total = Convert.ToInt32(dr["Total"]);
+                        resultado.Pagina = Convert.ToInt32(dr["Pagina"]);
+                    }
+                    // Resultado 2: filas de la página
+                    if (dr.NextResult())
+                    {
+                        while (dr.Read())
+                        {
+                            resultado.Items.Add(MapearRecetaMantenimiento(dr));
+                        }
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        private static VisitaBE MapearRecetaMantenimiento(SqlDataReader dr)
+        {
+            return new VisitaBE
+            {
+                hdnIdVisita = Convert.ToInt32(dr["Dato"].ToString()),
+                Dato = dr["Dato"].ToString(), // ID de la Visita
+
+                Cliente = dr["Cliente"].ToString(),
+                Temporada = dr["Temporada"].ToString(),
+                Estilo = dr["Estilo"].ToString(),
+                EstiloPropio = dr["EstiloPropio"].ToString(),
+                ComboCabecera = dr["ComboCabecera"].ToString(),
+                Item = dr["Item"].ToString(),
+                // Concepto = dr["Concepto"].ToString(), // <- Desvinculado de cabecera
+                Operario = dr["OperarioUDP"].ToString(),
+                Tecnica = dr["Tecnica"].ToString(),
+                Ubicacion = dr["Ubicacion"].ToString(),
+                FechaUDP = dr["FechaUDP"].ToString(), // "DD/MM/YYYY"
+                FechaRegistro = dr["FechaRegistro"].ToString(),
+                HoraRegistro = dr["HoraRegistro"].ToString(),
+                NP = dr["NP"].ToString()
+            };
         }
 
         // En VisitaDA.cs
@@ -697,6 +786,39 @@ namespace AppGenReceta.DA
                 }
             }
             catch (Exception ex) { throw ex; }
+        }
+
+        /// <summary>
+        /// Colores de la receta que tienen pruebas con gramos pero ninguna marcada como envío a producción
+        /// (EsPrincipal). Sin esa marca, la fórmula creada desde la receta queda con cantidades en 0.
+        /// </summary>
+        public List<string> ListarColoresSinPruebaPrincipal(int idRecetas)
+        {
+            List<string> colores = new List<string>();
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                string sql = @"
+                    SELECT P.NombreColor
+                    FROM dbo.AGR_Insumos_Prueba P
+                    WHERE P.IdRecetas = @IdRecetas
+                    GROUP BY P.NombreColor
+                    HAVING SUM(P.GramosUDP) > 0
+                       AND MAX(CAST(P.EsPrincipal AS INT)) = 0
+                    ORDER BY P.NombreColor;";
+                using (SqlCommand cmd = new SqlCommand(sql, cnx))
+                {
+                    cmd.Parameters.AddWithValue("@IdRecetas", idRecetas);
+                    cnx.Open();
+                    using (SqlDataReader dr = cmd.ExecuteReader())
+                    {
+                        while (dr.Read())
+                        {
+                            colores.Add(dr["NombreColor"].ToString().Trim());
+                        }
+                    }
+                }
+            }
+            return colores;
         }
 
 
@@ -957,6 +1079,20 @@ namespace AppGenReceta.DA
         /// </summary>
         public List<RecetaCandidataNPBE> ListarCandidatasNPRecetas(DateTime? fechaInicio, DateTime? fechaFin)
         {
+            return LeerCandidatasNP(fechaInicio, fechaFin, null);
+        }
+
+        /// <summary>
+        /// Candidatas de una sola receta (para validar en el servidor una aprobación de Sincronizar NP).
+        /// </summary>
+        public RecetaCandidataNPBE ObtenerCandidatasNPReceta(int idRecetas)
+        {
+            List<RecetaCandidataNPBE> lista = LeerCandidatasNP(null, null, idRecetas);
+            return lista.Count > 0 ? lista[0] : null;
+        }
+
+        private List<RecetaCandidataNPBE> LeerCandidatasNP(DateTime? fechaInicio, DateTime? fechaFin, int? idRecetas)
+        {
             var recetas = new List<RecetaCandidataNPBE>();
             var indice = new Dictionary<int, RecetaCandidataNPBE>();
             using (SqlConnection cnx = new SqlConnection(ConnectionString))
@@ -966,6 +1102,7 @@ namespace AppGenReceta.DA
                 cmd.CommandTimeout = 120;
                 cmd.Parameters.AddWithValue("@FechaInicio", fechaInicio.HasValue ? (object)fechaInicio.Value : DBNull.Value);
                 cmd.Parameters.AddWithValue("@FechaFin", fechaFin.HasValue ? (object)fechaFin.Value : DBNull.Value);
+                if (idRecetas.HasValue) cmd.Parameters.AddWithValue("@IdRecetas", idRecetas.Value);
 
                 cnx.Open();
                 using (SqlDataReader dr = cmd.ExecuteReader())
@@ -975,6 +1112,7 @@ namespace AppGenReceta.DA
                     for (int i = 0; i < dr.FieldCount; i++) columnas.Add(dr.GetName(i));
                     bool tieneVersion = columnas.Contains("Version");
                     bool tieneGrupo = columnas.Contains("EnGrupo");
+                    bool tieneReferencia = columnas.Contains("NPReferencia"); // Scripts_SQL/Sincronizar_NP_Revision.sql
 
                     while (dr.Read())
                     {
@@ -994,7 +1132,12 @@ namespace AppGenReceta.DA
                                 Combo = dr["Combo"].ToString(),
                                 Item = dr["Item"].ToString(),
                                 FechaRegistro = dr["FechaRegistro"] != DBNull.Value ? Convert.ToDateTime(dr["FechaRegistro"]).ToString("dd/MM/yyyy") : "",
-                                Cerrada = dr["Cerrada"] != DBNull.Value && Convert.ToBoolean(dr["Cerrada"])
+                                Cerrada = dr["Cerrada"] != DBNull.Value && Convert.ToBoolean(dr["Cerrada"]),
+                                // Sin el script nuevo, la referencia es la NP actual de la receta y no se conoce su estado en el ERP
+                                NPReferencia = tieneReferencia && dr["NPReferencia"] != DBNull.Value ? dr["NPReferencia"].ToString().Trim() : dr["NP"].ToString().Trim(),
+                                VersionReferencia = tieneReferencia && dr["VersionReferencia"] != DBNull.Value ? dr["VersionReferencia"].ToString().Trim() : "",
+                                CanceladaReferencia = tieneReferencia && dr["CanceladaReferencia"] != DBNull.Value ? Convert.ToDateTime(dr["CanceladaReferencia"]).ToString("dd/MM/yyyy") : "",
+                                ExisteReferencia = tieneReferencia && dr["ExisteReferencia"] != DBNull.Value && Convert.ToBoolean(dr["ExisteReferencia"])
                             };
                             indice.Add(id, receta);
                             recetas.Add(receta);
@@ -1024,6 +1167,69 @@ namespace AppGenReceta.DA
                 }
             }
             return recetas;
+        }
+
+        /// <summary>
+        /// Estilos candidatos del ERP para una receta sin estilo, ordenados por coincidencia de combo y temporada.
+        /// </summary>
+        public List<SugerenciaEstiloBE> ListarSugerenciasEstilo(int idRecetas)
+        {
+            var lista = new List<SugerenciaEstiloBE>();
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.AGR_SP_SugerirEstiloReceta", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdRecetas", idRecetas);
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    while (dr.Read())
+                    {
+                        lista.Add(new SugerenciaEstiloBE
+                        {
+                            CodEstiloCliente = dr["CodEstiloCliente"].ToString(),
+                            CodEstiloPropio = dr["CodEstiloPropio"].ToString(),
+                            Origen = dr["Origen"].ToString(),
+                            CoincideCombo = Convert.ToBoolean(dr["CoincideCombo"]),
+                            CoincideTemporada = Convert.ToBoolean(dr["CoincideTemporada"]),
+                            CoincideCliente = Convert.ToBoolean(dr["CoincideCliente"]),
+                            Puntaje = Convert.ToInt32(dr["Puntaje"]),
+                            Confianza = dr["Confianza"].ToString()
+                        });
+                    }
+                }
+            }
+            return lista;
+        }
+
+        /// <summary>
+        /// Asigna Estilo y EstiloPropio a una receta que no los tiene. El SP valida que la receta esté abierta
+        /// y sin estilo, y que el par exista en el ERP.
+        /// </summary>
+        public ResultadoOperacionBE AsignarEstiloReceta(int idRecetas, string estilo, string estiloPropio, string usuario)
+        {
+            var resultado = new ResultadoOperacionBE { Exito = false, Mensaje = "No se pudo asignar el estilo." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.AGR_SP_AsignarEstiloReceta", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdRecetas", idRecetas);
+                cmd.Parameters.AddWithValue("@Estilo", estilo ?? "");
+                cmd.Parameters.AddWithValue("@EstiloPropio", estiloPropio ?? "");
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                    }
+                }
+            }
+            return resultado;
         }
 
         /// <summary>

@@ -69,6 +69,13 @@ namespace AppGenReceta.BE
        
         public string ComboCabecera { get; set; }
         public string PrendasReq { get; set; }
+        /// <summary>
+        /// True si la receta tiene una NP aprobada en Sincronizar NP (grupo activo en AGR_RecetasNP).
+        /// En ese caso la edición de la receta no puede cambiar la NP ni las prendas.
+        /// </summary>
+        public bool NPAprobada { get; set; }
+        /// <summary>NP del grupo aprobado, para mostrarlas en la edición (ej. "J1759, J1760, Q8343").</summary>
+        public string NPGrupoAprobado { get; set; }
         public string Ubicacion { get; set; }
 
         public string Arte { get; set; }
@@ -230,6 +237,16 @@ namespace AppGenReceta.BE
         public string Item { get; set; }
         public string FechaRegistro { get; set; }
         public bool Cerrada { get; set; }
+        /// <summary>
+        /// NP de referencia: la principal del grupo aprobado o, si no hay grupo, la NP actual de la receta.
+        /// Puede no figurar entre las candidatas (p. ej. si se canceló en el ERP después de aprobarla).
+        /// </summary>
+        public string NPReferencia { get; set; }
+        /// <summary>COD_VERSION de la NP de referencia en el ERP (P, C, M...). Vacío si no existe.</summary>
+        public string VersionReferencia { get; set; }
+        /// <summary>Fecha de cancelación de la NP de referencia en el ERP (dd/MM/yyyy). Vacío si está vigente.</summary>
+        public string CanceladaReferencia { get; set; }
+        public bool ExisteReferencia { get; set; }
         public List<NPCandidataBE> Candidatas { get; set; }
 
         public RecetaCandidataNPBE()
@@ -263,6 +280,53 @@ namespace AppGenReceta.BE
         public bool EsPrincipal { get; set; }
         public string Version { get; set; }
         public int Prendas { get; set; }
+    }
+
+    /// <summary>
+    /// Estilo candidato del ERP para una receta sin estilo (AGR_SP_SugerirEstiloReceta).
+    /// </summary>
+    public class SugerenciaEstiloBE
+    {
+        public string CodEstiloCliente { get; set; }
+        public string CodEstiloPropio { get; set; }
+        /// <summary>ITEM (estilos del ítem) o CLIENTE-TEMPORADA (respaldo).</summary>
+        public string Origen { get; set; }
+        public bool CoincideCombo { get; set; }
+        public bool CoincideTemporada { get; set; }
+        public bool CoincideCliente { get; set; }
+        public int Puntaje { get; set; }
+        /// <summary>Alta, Media o Baja.</summary>
+        public string Confianza { get; set; }
+    }
+
+    /// <summary>
+    /// Grupo de NP aprobado y activo de una receta (AGR_RecetasNP), tal como lo dejó Sincronizar NP.
+    /// </summary>
+    public class NPAprobadaRecetaBE
+    {
+        /// <summary>NP principal del grupo.</summary>
+        public string NP { get; set; }
+        /// <summary>Suma de las prendas programadas del combo en todas las NP del grupo (lo que se guarda en AGR_Recetas.Prendas).</summary>
+        public int Prendas { get; set; }
+        /// <summary>Todas las NP del grupo, la principal primero.</summary>
+        public List<string> NPs { get; set; }
+    }
+
+    /// <summary>
+    /// Una página del listado de Mantenimiento de Recetas (AGR_SP_ListarRecetasMantenimientoPag).
+    /// </summary>
+    public class PaginaRecetasBE
+    {
+        public List<VisitaBE> Items { get; set; }
+        /// <summary>Filas que cumplen el filtro, en todas las páginas.</summary>
+        public int Total { get; set; }
+        /// <summary>Página devuelta, ya ajustada al rango válido.</summary>
+        public int Pagina { get; set; }
+        public int TamPagina { get; set; }
+        public int TotalPaginas
+        {
+            get { return TamPagina <= 0 ? 1 : Math.Max(1, (Total + TamPagina - 1) / TamPagina); }
+        }
     }
 
     public class ResultadoOperacionBE

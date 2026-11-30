@@ -1,0 +1,287 @@
+@model List<AppGenReceta.BE.VisitaBE>
+@using AppGenReceta.BE
+@functions {
+    // Matiz fijo por cliente (0-350, de 10 en 10): el mismo cliente siempre tiene el mismo color.
+    // El multiplicador 5 y la semilla 17 se eligieron para que los clientes actuales que comparten inicial
+    // (Tommy, Travis y Tuckernuck; Forty Seven, Falabella y Faherty...) queden en colores bien distintos.
+    private static int MatizCliente(string nombre)
+    {
+        unchecked
+        {
+            int h = 17;
+            foreach (char c in (nombre ?? "").Trim().ToUpperInvariant()) { h = h * 5 + c; }
+            return ((h & 0x7fffffff) % 36) * 10;
+        }
+    }
+
+    // Tipo de valor en AGR_Recetas.NP:
+    //   "real"  -> NP de producción (Q8296, O9004 o solo dígitos)
+    //   "sin"   -> vacía o S/O (sin orden)
+    //   "etapa" -> marcador de desarrollo que se escribe en el mismo campo (PROTO, M.V, MV, PS, PP. S, TESTING...)
+    private static string TipoNP(string np)
+    {
+        string v = (np ?? "").Trim();
+        if (v.Length == 0 || v.Equals("S/O", StringComparison.OrdinalIgnoreCase)) return "sin";
+        if (System.Text.RegularExpressions.Regex.IsMatch(v, @"^([A-Za-z]\d{3,}|\d+)$")) return "real";
+        return "etapa";
+    }
+
+    // "Hoy", "Ayer", "Hace 3 días"... La fecha completa se muestra siempre debajo
+    private static string FechaRelativa(string fechaDdMmYyyy, out string clase)
+    {
+        clase = "fecha-antigua";
+        DateTime f;
+        if (!DateTime.TryParseExact(fechaDdMmYyyy, "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out f))
+            return fechaDdMmYyyy;
+
+        int dias = (DateTime.Today - f.Date).Days;
+        if (dias <= 0) { clase = "fecha-hoy"; return "Hoy"; }
+        if (dias == 1) { clase = "fecha-ayer"; return "Ayer"; }
+        if (dias < 7) { clase = "fecha-reciente"; return "Hace " + dias + " días"; }
+        if (dias < 14) return "Hace 1 semana";
+        if (dias < 31) return "Hace " + (dias / 7) + " semanas";
+        if (dias < 365)
+        {
+            int meses = dias / 30;
+            return "Hace " + meses + (meses == 1 ? " mes" : " meses");
+        }
+        return fechaDdMmYyyy;
+    }
+}
+@{
+    string rolActual = Session["RolUsuario"] != null ? Session["RolUsuario"].ToString() : "Visualizador";
+    bool esPapeleraRes = ViewBag.VerEliminados == true;
+    bool paginado = ViewBag.Paginado == true;
+    string textoRes = ViewBag.Texto as string ?? "";
+    string desdeTxt = DateTime.ParseExact((string)ViewBag.FechaInicio, "yyyy-MM-dd", null).ToString("dd/MM/yyyy");
+    string hastaTxt = DateTime.ParseExact((string)ViewBag.FechaFin, "yyyy-MM-dd", null).ToString("dd/MM/yyyy");
+    int total = (int)ViewBag.Total;
+    int paginaActual = paginado ? (int)ViewBag.Pagina : 1;
+    int tamPagina = paginado ? (int)ViewBag.TamPagina : Model.Count;
+    int totalPaginas = paginado ? (int)ViewBag.TotalPaginas : 1;
+    int primero = Model.Count == 0 ? 0 : (paginaActual - 1) * tamPagina + 1;
+    int ultimo = Model.Count == 0 ? 0 : primero + Model.Count - 1;
+}
+<span id="estadoTabla" data-pagina="@paginaActual" style="display:none"></span>
+
+<div class="barra-resultados" role="status" aria-live="polite">
+    @if (paginado && Model.Count > 0)
+    {
+        <span class="resumen-conteo">Mostrando <strong>@primero–@ultimo</strong> de <strong id="contadorResultados">@total</strong> recetas</span>
+    }
+    else if (paginado)
+    {
+        <span class="resumen-conteo"><strong id="contadorResultados">0</strong> recetas</span>
+    }
+    else
+    {
+        <span class="resumen-conteo"><strong id="contadorResultados">@Model.Count</strong> recetas</span>
+    }
+    @if (!esPapeleraRes && textoRes.Length > 0)
+    {
+        <span class="chip-filtro">
+            <i class="fas fa-search"></i> «@textoRes» · todo el historial
+            <a href="#" onclick="limpiarBusqueda(); return false;" title="Quitar la búsqueda y volver al rango de fechas" aria-label="Quitar la búsqueda"><i class="fas fa-times"></i></a>
+        </span>
+    }
+    else
+    {
+        <span class="chip-filtro"><i class="fas fa-calendar-alt"></i> Del @desdeTxt al @hastaTxt</span>
+    }
+</div>
+
+<div class="contenedor-tabla-scroll">
+    <div class="table-responsive">
+        @if (Model.Count == 0)
+        {
+            <div class="estado-vacio">
+                <span class="estado-vacio-icono"><i class="fas @(!esPapeleraRes && textoRes.Length > 0 ? "fa-search" : "fa-folder-open")"></i></span>
+                @if (!esPapeleraRes && textoRes.Length > 0)
+                {
+                    <h4>Sin resultados para «@textoRes»</h4>
+                    <p>No encontramos recetas con ese texto en todo el historial. Revise la ortografía o use menos palabras.</p>
+                }
+                else
+                {
+                    <h4>No hay recetas en este rango</h4>
+                    <p>No hay recetas entre el @desdeTxt y el @hastaTxt. Amplíe el rango de fechas o escriba un texto para buscar en todo el historial.</p>
+                }
+            </div>
+        }
+        else
+        {
+            <table class="table tabla-recetas" id="tblMantenimiento">
+                <thead>
+                    <tr>
+                        <th class="text-left">Cliente</th>
+                        <th class="text-left">Temporada</th>
+                        <th class="text-left">Estilo</th>
+                        <th class="text-left">Combo</th>
+                        <th class="text-left">Ítem / NP</th>
+                        <th class="text-left">Registro</th>
+                        <th class="text-center">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        bool sinEstilo = string.IsNullOrWhiteSpace(item.EstiloPropio);
+                        bool marcarSinEstilo = sinEstilo && !esPapeleraRes;
+                        int matiz = MatizCliente(item.Cliente);
+                        string inicial = string.IsNullOrWhiteSpace(item.Cliente) ? "?" : item.Cliente.Trim().Substring(0, 1).ToUpperInvariant();
+                        string claseFecha;
+                        string fechaRel = FechaRelativa(item.FechaRegistro, out claseFecha);
+                        string npTexto = (item.NP ?? "").Trim();
+                        string tipoNP = TipoNP(item.NP);
+                        string hora = !string.IsNullOrEmpty(item.HoraRegistro) && item.HoraRegistro.Length >= 5 ? item.HoraRegistro.Substring(0, 5) : item.HoraRegistro;
+
+                        <tr class="@(marcarSinEstilo ? "fila-sin-estilo" : "")">
+                            <td>
+                                <div class="cliente-celda">
+                                    <span class="avatar-cliente" style="background: hsl(@matiz, 75%, 92%); color: hsl(@matiz, 60%, 30%);">@inicial</span>
+                                    <span class="cliente-nombre">@item.Cliente</span>
+                                </div>
+                            </td>
+                            <td><span class="chip-temporada">@item.Temporada</span></td>
+                            <td>
+                                @if (marcarSinEstilo)
+                                {
+                                    <span class="etiqueta etiqueta-sin" title="Esta receta aún no tiene estilo asignado"><i class="fas fa-exclamation-triangle"></i> Sin estilo</span>
+                                }
+                                else
+                                {
+                                    <div class="estilo-fila" title="Estilo del cliente">
+                                        <span class="estilo-rotulo">Cliente</span>
+                                        @if (string.IsNullOrWhiteSpace(item.Estilo)) { <span class="estilo-vacio">—</span> } else { <span class="etiqueta etiqueta-cliente" title="@item.Estilo">@item.Estilo</span> }
+                                    </div>
+                                    <div class="estilo-fila" title="Estilo propio">
+                                        <span class="estilo-rotulo">Propio</span>
+                                        @if (string.IsNullOrWhiteSpace(item.EstiloPropio)) { <span class="estilo-vacio">—</span> } else { <span class="etiqueta etiqueta-propio" title="@item.EstiloPropio">@item.EstiloPropio</span> }
+                                    </div>
+                                }
+                            </td>
+                            <td><span class="combo-texto">@item.ComboCabecera</span></td>
+                            <td>
+                                <div class="estilo-fila" title="Ítem">
+                                    <span class="estilo-rotulo rotulo-corto">Ítem</span>
+                                    <span class="codigo-item">@item.Item</span>
+                                </div>
+                                <div class="estilo-fila">
+                                    <span class="estilo-rotulo rotulo-corto">NP</span>
+                                    @if (tipoNP == "real")
+                                    {
+                                        <span class="etiqueta etiqueta-np" title="NP de producción @npTexto">@npTexto</span>
+                                    }
+                                    else if (tipoNP == "etapa")
+                                    {
+                                        <span class="etiqueta etiqueta-np-etapa" title="Etapa de desarrollo (@npTexto): todavía no es una NP de producción">@npTexto</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="etiqueta etiqueta-sin-np" title="Sin NP asignada (S/O). Se aprueba en Sincronizar NP.">Sin NP</span>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <div class="fecha-celda" title="@item.FechaRegistro @hora">
+                                    <span class="fecha-relativa @claseFecha">@fechaRel</span>
+                                    <span class="fecha-detalle">@item.FechaRegistro · @hora</span>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="acciones">
+                                    @if (esPapeleraRes)
+                                    {
+                                        <a href="#" class="accion accion-info" title="Ver quién la eliminó, cuándo y por qué" aria-label="Info de eliminación" onclick="Swal.fire('Info de Eliminación', '<strong>Usuario:</strong> @item.UsuarioEliminacion<br/><strong>Fecha:</strong> @item.FechaEliminacion<br/><strong>Motivo:</strong> @item.MotivoEliminacion', 'info'); return false;">
+                                            <i class="fas fa-info-circle"></i>
+                                        </a>
+                                        <a href="#" class="accion accion-ver btn-ver-modal"
+                                           data-cliente="@item.Cliente"
+                                           data-temporada="@item.Temporada"
+                                           data-estilo="@item.Estilo"
+                                           data-estilopropio="@item.EstiloPropio"
+                                           data-combo="@item.ComboCabecera"
+                                           data-item="@item.Item"
+                                           data-fechareg="@item.FechaRegistro"
+                                           data-usuelimina="@item.UsuarioEliminacion"
+                                           data-fecelimina="@item.FechaEliminacion"
+                                           data-motivo="@item.MotivoEliminacion"
+                                           title="Visualizar cabecera" aria-label="Visualizar cabecera">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        if (rolActual == "Editor" || rolActual == "Administrador")
+                                        {
+                                            if (marcarSinEstilo)
+                                            {
+                                                <button type="button" class="accion accion-estilo" onclick="asignarEstilo(this)"
+                                                        data-id="@item.hdnIdVisita" data-cliente="@item.Cliente" data-temporada="@item.Temporada"
+                                                        data-item="@item.Item" data-combo="@item.ComboCabecera" title="Asignar estilo: sugiere el estilo del ERP para esta receta" aria-label="Asignar estilo">
+                                                    <i class="fas fa-tags"></i>
+                                                </button>
+                                            }
+                                            <a href="/Home/VisitaCorregirSCTR/@item.hdnIdVisita" class="accion accion-editar @(rolActual == "Editor" && !marcarSinEstilo ? "accion-con-texto" : "")" title="Editar receta" aria-label="Editar receta">
+                                                <i class="fas fa-pen"></i>@if (rolActual == "Editor" && !marcarSinEstilo) { <text> Editar</text> }
+                                            </a>
+                                        }
+                                        if (rolActual == "Administrador")
+                                        {
+                                            <button type="button" class="accion accion-eliminar" onclick="eliminarVisita(@item.hdnIdVisita)" title="Eliminar receta (pasa a la papelera)" aria-label="Eliminar receta">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+
+                                            <div class="dropdown" style="display: inline-block;">
+                                                <button class="accion accion-mas dropdown-toggle" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Más opciones" aria-label="Más opciones">
+                                                    <i class="fas fa-ellipsis-v"></i>
+                                                </button>
+                                                <ul class="dropdown-menu dropdown-menu-right menu-acciones">
+                                                    <li><a href="#" onclick="btnAuditoria(@item.hdnIdVisita, true); return false;"><i class="fas fa-lock"></i> Cerrar registro</a></li>
+                                                    <li><a href="#" onclick="btnAuditoria(@item.hdnIdVisita, false); return false;"><i class="fas fa-lock-open"></i> Abrir registro</a></li>
+                                                </ul>
+                                            </div>
+                                        }
+                                        if (rolActual == "Visualizador")
+                                        {
+                                            <a href="/Home/VisitaCorregirSCTR/@item.hdnIdVisita?preadonly=true" class="accion accion-ver" title="Ver receta (solo lectura)" aria-label="Ver receta">
+                                                <i class="fas fa-eye"></i>
+                                            </a>
+                                        }
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@if (paginado && totalPaginas > 1)
+{
+    // Ventana de páginas: primera, última y 2 a cada lado de la actual, con puntos suspensivos en los saltos
+    int ini = Math.Max(1, paginaActual - 2);
+    int fin = Math.Min(totalPaginas, paginaActual + 2);
+    <nav aria-label="Paginación de recetas" class="paginador">
+        <ul class="pagination">
+            <li class="@(paginaActual == 1 ? "disabled" : "")"><a href="#" data-pagina="@(paginaActual - 1)" aria-label="Página anterior">&laquo;</a></li>
+            @if (ini > 1)
+            {
+                <li><a href="#" data-pagina="1">1</a></li>
+                if (ini > 2) { <li class="disabled"><span>…</span></li> }
+            }
+            @for (int pg = ini; pg <= fin; pg++)
+            {
+                <li class="@(pg == paginaActual ? "active" : "")"><a href="#" data-pagina="@pg" @(pg == paginaActual ? Html.Raw("aria-current=\"page\"") : Html.Raw(""))>@pg</a></li>
+            }
+            @if (fin < totalPaginas)
+            {
+                if (fin < totalPaginas - 1) { <li class="disabled"><span>…</span></li> }
+                <li><a href="#" data-pagina="@totalPaginas">@totalPaginas</a></li>
+            }
+            <li class="@(paginaActual == totalPaginas ? "disabled" : "")"><a href="#" data-pagina="@(paginaActual + 1)" aria-label="Página siguiente">&raquo;</a></li>
+        </ul>
+    </nav>
+}

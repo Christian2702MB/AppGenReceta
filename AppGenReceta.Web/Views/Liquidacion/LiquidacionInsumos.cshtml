@@ -931,6 +931,10 @@
                                     <th>Usuario</th>
                                     <th>Fuente</th>
                                     <th class="text-center">Cantidad (g)</th>
+                                    @if (ViewBag.PuedeEliminar == true)
+                                    {
+                                        <th class="text-center" style="width: 60px;" title="Anular un consumo registrado por error (solo liquidación Activa)">Acción</th>
+                                    }
                                 </tr>
                             </thead>
                             <tbody id="tbodyHistorialConsumo">
@@ -2858,6 +2862,115 @@
         });
     }
 
+    // ── HISTÓRICO DE CONSUMOS DEL MODAL (saldos + líneas; con "Anular" para usuarios autorizados) ──
+    function cargarHistorialConsumo(codInsumo) {
+        var cols = puedeEliminar ? 5 : 4;
+        $("#tbodyHistorialConsumo").html('<tr><td colspan="' + cols + '" class="text-center">Cargando historial...</td></tr>');
+
+        $.get('@Url.Action("ObtenerSaldosInsumo", "Liquidacion")?np=' + encodeURIComponent(npDe(selectedNP)) + '&codInsumo=' + codInsumo + '&idFormula=' + fidDe(selectedNP), function(response) {
+            if (response && !response.error) {
+                $("#txtSaldoInicial").val(response.StockInicial.toFixed(2));
+                $("#txtSaldoSolicitud").val(response.StockSolicitud.toFixed(2));
+                $("#txtSaldoTotal").val(response.StockTotal.toFixed(2));
+
+                // Solo se anulan consumos de producción de ESTA liquidación, con la liquidación Activa
+                var estadoLiq = ((getLiq(selectedNP) || {}).estado || '').toLowerCase();
+                var liqActiva = estadoLiq === 'activa' || estadoLiq === 'activo' || estadoLiq === 'creada';
+                var idFormulaActual = String(fidDe(selectedNP));
+
+                var $tbody = $("#tbodyHistorialConsumo");
+                $tbody.empty();
+                if (response.HistorialConsumo && response.HistorialConsumo.length > 0) {
+                    response.HistorialConsumo.forEach(function(op) {
+                        // Si la cantidad se ingresó como suma/resta, se muestra la operación en un tooltip
+                        var calc = /\[Cálculo: ([^\]=]+) =/.exec(op.Motivo || '');
+                        var iconoCalc = calc
+                            ? ` <i class="fas fa-calculator" style="color:#64748b; cursor:help;" title="${$('<div>').text(calc[1].trim()).html()}"></i>`
+                            : '';
+                        var celdaAccion = '';
+                        if (puedeEliminar) {
+                            var anulable = liqActiva && op.TipoOperacion === 'Consumo' && String(op.IdFormula) === idFormulaActual;
+                            var motivoNo = !liqActiva ? 'Solo se anula con la liquidación en estado Activa'
+                                : (op.TipoOperacion !== 'Consumo' ? 'Consumo de Desarrollo: se anula desde la receta'
+                                : 'Movimiento histórico sin liquidación asignada: solicitar a Sistemas');
+                            celdaAccion = anulable
+                                ? `<td class="text-center"><button type="button" class="btn btn-xs btn-danger btn-anular-consumo" title="Anular este consumo (el stock vuelve a su fuente)"
+                                       data-id="${op.IdOperacion}" data-cantidad="${op.Cantidad}" data-fecha="${escAttr(op.Fecha)}" data-fuente="${escAttr(op.Fuente)}"><i class="fas fa-ban"></i></button></td>`
+                                : `<td class="text-center text-muted" title="${motivoNo}">—</td>`;
+                        }
+                        $tbody.append(`
+                            <tr>
+                                <td class="text-center">${op.Fecha}</td>
+                                <td>${op.Usuario}</td>
+                                <td>${(op.Fuente || '').replace('Stock Merma (', 'Stock Merma<br>(')}</td>
+                                <td class="text-center" style="color: var(--hialpesa-dark);"><strong>${op.Cantidad.toFixed(2)}</strong>${iconoCalc}</td>
+                                ${celdaAccion}
+                            </tr>
+                        `);
+                    });
+                } else {
+                    $tbody.append('<tr><td colspan="' + cols + '" class="text-center text-muted" style="padding:15px;">No hay consumos registrados</td></tr>');
+                }
+            } else {
+                $("#txtSaldoInicial").val("0.00");
+                $("#txtSaldoSolicitud").val("0.00");
+                $("#txtSaldoTotal").val("0.00");
+                $("#tbodyHistorialConsumo").html('<tr><td colspan="' + cols + '" class="text-center text-danger">Error al cargar historial</td></tr>');
+                console.error("Error obteniendo stock:", response.error);
+            }
+        });
+    }
+
+    function escAttr(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    $(document).on('click', '.btn-anular-consumo', function () {
+        var $b = $(this);
+        anularConsumoLiquidacion(parseInt($b.attr('data-id'), 10), parseFloat($b.attr('data-cantidad')), $b.attr('data-fecha'), $b.attr('data-fuente'));
+    });
+
+    // Anula un consumo registrado por error: no se borra, pasa a "Consumo Anulado" y el stock vuelve a su fuente
+    function anularConsumoLiquidacion(idOperacion, cantidad, fecha, fuente) {
+        var codInsumoReal = $("#consumoModal").data("codInsumo");   // para recargar el historial
+        var e = function (t) { return $('<div>').text(t == null ? '' : t).html(); };
+        var codInsumo = e(codInsumoReal); fecha = e(fecha); fuente = e(fuente); // para mostrar en el diálogo
+        Swal.fire({
+            title: '¿Anular este consumo?',
+            html: `<div style="text-align:left; font-size:13px;">
+                     <b>${codInsumo}</b> · ${Number(cantidad).toFixed(2)} g · ${fecha}<br>
+                     <span style="color:#64748b;">Fuente: ${fuente}</span><br><br>
+                     El consumo no se borra: queda como <b>anulado</b> con su motivo, y su stock vuelve a la fuente de origen.
+                     Después puede registrar el consumo correcto.
+                   </div>`,
+            icon: 'warning',
+            input: 'textarea',
+            inputPlaceholder: 'Motivo de la anulación (obligatorio), p. ej. "Producto equivocado"',
+            inputAttributes: { maxlength: 200 },
+            inputValidator: function (v) { return (v || '').trim() ? null : 'El motivo es obligatorio.'; },
+            showCancelButton: true,
+            confirmButtonColor: '#b91c1c',
+            cancelButtonColor: '#6c757d',
+            confirmButtonText: 'Sí, anular',
+            cancelButtonText: 'Cancelar'
+        }).then(function (result) {
+            if (!result.isConfirmed) return;
+            $.post('@Url.Action("AnularConsumoLiquidacion", "Liquidacion")',
+                { idOperacion: idOperacion, idFormula: fidDe(selectedNP), motivo: result.value.trim() },
+                function (res) {
+                    if (res.success) {
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: res.message, showConfirmButton: false, timer: 4000 });
+                        cargarHistorialConsumo(codInsumoReal); // saldos e historial del modal
+                        cargarDataInicial();               // totales de la liquidación
+                    } else {
+                        Swal.fire({ title: 'No se pudo anular', text: res.message, icon: 'error', confirmButtonColor: '#002D72' });
+                    }
+                }).fail(function () {
+                    Swal.fire('Error de Conexión', 'No se pudo conectar con el servidor', 'error');
+                });
+        });
+    }
+
     function abrirModalOperacion(np, codInsumo, tipo, pantoneName = null) {
         selectedNP = np;
         var liq = activeLiquidations[np] || finishedLiquidations[np];
@@ -2937,43 +3050,8 @@
             $("#txtMotivoMerma").val("");
             $("input[name='optFuenteConsumo'][value='Stock Inicial']").prop("checked", true).trigger('change');
             
-            $("#tbodyHistorialConsumo").html('<tr><td colspan="4" class="text-center">Cargando historial...</td></tr>');
-            
-            $.get('@Url.Action("ObtenerSaldosInsumo", "Liquidacion")?np=' + encodeURIComponent(npDe(selectedNP)) + '&codInsumo=' + codInsumo + '&idFormula=' + fidDe(selectedNP), function(response) {
-                if (response && !response.error) {
-                    $("#txtSaldoInicial").val(response.StockInicial.toFixed(2));
-                    $("#txtSaldoSolicitud").val(response.StockSolicitud.toFixed(2));
-                    $("#txtSaldoTotal").val(response.StockTotal.toFixed(2));
-                    
-                    var $tbody = $("#tbodyHistorialConsumo");
-                    $tbody.empty();
-                    if (response.HistorialConsumo && response.HistorialConsumo.length > 0) {
-                        response.HistorialConsumo.forEach(function(op) {
-                            // Si la cantidad se ingresó como suma/resta, se muestra la operación en un tooltip
-                            var calc = /\[Cálculo: ([^\]=]+) =/.exec(op.Motivo || '');
-                            var iconoCalc = calc
-                                ? ` <i class="fas fa-calculator" style="color:#64748b; cursor:help;" title="${$('<div>').text(calc[1].trim()).html()}"></i>`
-                                : '';
-                            $tbody.append(`
-                                <tr>
-                                    <td class="text-center">${op.Fecha}</td>
-                                    <td>${op.Usuario}</td>
-                                    <td>${(op.Fuente || '').replace('Stock Merma (', 'Stock Merma<br>(')}</td>
-                                    <td class="text-center" style="color: var(--hialpesa-dark);"><strong>${op.Cantidad.toFixed(2)}</strong>${iconoCalc}</td>
-                                </tr>
-                            `);
-                        });
-                    } else {
-                        $tbody.append('<tr><td colspan="4" class="text-center text-muted" style="padding:15px;">No hay consumos registrados</td></tr>');
-                    }
-                } else {
-                    $("#txtSaldoInicial").val("0.00");
-                    $("#txtSaldoSolicitud").val("0.00");
-                    $("#txtSaldoTotal").val("0.00");
-                    $("#tbodyHistorialConsumo").html('<tr><td colspan="4" class="text-center text-danger">Error al cargar historial</td></tr>');
-                    console.error("Error obteniendo stock:", response.error);
-                }
-            });
+            $("#consumoModal").data("codInsumo", codInsumo);
+            cargarHistorialConsumo(codInsumo);
 
             $("#ddlConsumoInsumo").html(selectOptionsHtml).prop("disabled", true);
             $("#consumoModal").modal("show");

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Aplicativo de Recetas</title>
+  <defs>
+    <clipPath id="liquido"><path d="M26 22 10.5 49.5c-2.4 4.3.7 9.5 5.6 9.5h31.8c4.9 0 8-5.2 5.6-9.5L38 22z"/></clipPath>
+  </defs>
+  <path d="M26 6h12v16l15.5 27.5c2.4 4.3-.7 9.5-5.6 9.5H16.1c-4.9 0-8-5.2-5.6-9.5L26 22z" fill="#002D72"/>
+  <g clip-path="url(#liquido)">
+    <rect x="0" y="38" width="25.5" height="26" fill="#0ea5e9"/>
+    <rect x="25.5" y="38" width="13" height="26" fill="#e11d74"/>
+    <rect x="38.5" y="38" width="26" height="26" fill="#facc15"/>
+  </g>
+  <path d="M26 6h12v16l15.5 27.5c2.4 4.3-.7 9.5-5.6 9.5H16.1c-4.9 0-8-5.2-5.6-9.5L26 22z" fill="none" stroke="#f39c12" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M22 6h20" stroke="#f39c12" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

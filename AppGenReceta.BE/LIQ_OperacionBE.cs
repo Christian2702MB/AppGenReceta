@@ -181,6 +181,11 @@ namespace AppGenReceta.BE
         public decimal Cantidad { get; set; }
         /// <summary>Motivo del movimiento (incluye "[Cálculo: ...]" si la cantidad se ingresó como suma/resta).</summary>
         public string Motivo { get; set; }
+        /// <summary>'Consumo' (producción) o 'Consumo Desarrollo' (laboratorio). Solo 'Consumo' de la fórmula se puede anular.</summary>
+        public string TipoOperacion { get; set; }
+        /// <summary>Fórmula (liquidación) a la que pertenece el consumo; null en movimientos históricos o de Desarrollo.</summary>
+        public int? IdFormula { get; set; }
+        public string NombreColor { get; set; }
     }
 
     [Serializable]

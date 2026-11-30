@@ -714,6 +714,37 @@ namespace AppGenReceta.DA
         }
 
         /// <summary>
+        /// Anula un consumo de producción de una fórmula Activa (LIQ_SP_AnularConsumoFormula, script
+        /// Anular_Consumo_Liquidacion.sql). El SP valida autorización, estado y pertenencia, y deja auditoría.
+        /// </summary>
+        public LIQ_TransicionResultadoBE AnularConsumoFormula(int idOperacion, int idFormula, string motivo, string usuario, string codUsuario)
+        {
+            var resultado = new LIQ_TransicionResultadoBE { Exito = false, Mensaje = "No se pudo anular el consumo." };
+            using (SqlConnection cnx = new SqlConnection(ConnectionString))
+            {
+                SqlCommand cmd = new SqlCommand("dbo.LIQ_SP_AnularConsumoFormula", cnx);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@IdOperacion", idOperacion);
+                cmd.Parameters.AddWithValue("@IdFormula", idFormula);
+                cmd.Parameters.AddWithValue("@Motivo", motivo ?? "");
+                cmd.Parameters.AddWithValue("@Usuario", usuario ?? "");
+                cmd.Parameters.AddWithValue("@CodUsuario", codUsuario ?? "");
+                cmd.Parameters.AddWithValue("@Origen", "Pantalla");
+
+                cnx.Open();
+                using (SqlDataReader dr = cmd.ExecuteReader())
+                {
+                    if (dr.Read())
+                    {
+                        resultado.Exito = Convert.ToInt32(dr["Resultado"]) > 0;
+                        resultado.Mensaje = dr["Mensaje"].ToString();
+                    }
+                }
+            }
+            return resultado;
+        }
+
+        /// <summary>
         /// Condiciones de eliminación (en Operación / con movimientos) de las fórmulas indicadas.
         /// </summary>
         public Dictionary<int, LIQ_EstadoEliminacionBE> ObtenerEstadoEliminacion(IEnumerable<int> idsFormula)
@@ -1160,7 +1191,8 @@ namespace AppGenReceta.DA
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Consumo' AND FuenteConsumo = 'Solicitud Realizada'), 0) AS ConsumidoSolicitudGlobal,
             ISNULL((SELECT SUM(Cantidad) FROM LIQ_OperacionesDetalle WHERE NP IN (F.NP, F.NP + '-' + F.Item) AND CodInsumo = I.CodigoInsumo AND TipoOperacion = 'Ajuste' AND FuenteConsumo = 'Solicitud Realizada'), 0) AS AjusteSolicitudGlobal,
 
-            ISNULL((SELECT TOP 1 Motivo FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo ORDER BY IdOperacion DESC), 'Entrega Inicial') AS Trazabilidad,
+            -- Ultimo movimiento vigente del insumo: un consumo anulado no debe verse como trazabilidad
+            ISNULL((SELECT TOP 1 Motivo FROM LIQ_OperacionesDetalle WHERE (IdFormula = F.IdFormula OR (IdFormula IS NULL AND NP IN (F.NP, F.NP + '-' + F.Item))) AND CodInsumo = I.CodigoInsumo AND TipoOperacion <> 'Consumo Anulado' ORDER BY IdOperacion DESC), 'Entrega Inicial') AS Trazabilidad,
             
             -- Bandera de Bloqueo Merma
             -- Una merma heredada (IdFormula NULL) solo cuenta para el combo mas antiguo del NP-Item (misma regla que LIQ_SP_AvanzarEstadoNP).
@@ -1474,7 +1506,10 @@ namespace AppGenReceta.DA
             ELSE ISNULL(FuenteConsumo, 'Sin especificar')
         END AS FuenteConsumo,
         Cantidad,
-        ISNULL(Motivo, '') AS Motivo
+        ISNULL(Motivo, '') AS Motivo,
+        TipoOperacion,
+        IdFormula,
+        ISNULL(NombreColor, '') AS NombreColor
     FROM LIQ_OperacionesDetalle
     WHERE CodInsumo = @CodInsumo AND TipoOperacion IN ('Consumo', 'Consumo Desarrollo')
       AND (@NombreColor IS NULL OR NombreColor = @NombreColor)
@@ -1518,7 +1553,10 @@ namespace AppGenReceta.DA
                                 Usuario = dr["UsuarioRegistro"].ToString(),
                                 Fuente = dr["FuenteConsumo"] != DBNull.Value ? dr["FuenteConsumo"].ToString() : "N/A",
                                 Cantidad = Convert.ToDecimal(dr["Cantidad"]),
-                                Motivo = dr["Motivo"].ToString()
+                                Motivo = dr["Motivo"].ToString(),
+                                TipoOperacion = dr["TipoOperacion"].ToString(),
+                                IdFormula = dr["IdFormula"] != DBNull.Value ? (int?)Convert.ToInt32(dr["IdFormula"]) : null,
+                                NombreColor = dr["NombreColor"].ToString()
                             });
                         }
                     }
